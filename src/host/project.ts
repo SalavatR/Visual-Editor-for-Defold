@@ -54,6 +54,11 @@ export class ProjectSource implements ResourceSource {
     this.listing = undefined;
   }
 
+  /** Gives back the memory of what can be read again, such as the list of the 70,000 files inside Defold. */
+  release() {
+    this.builtins = this.libraries = this.listing = this.ownFiles = undefined;
+  }
+
   private openLibraries() {
     return (this.libraries ??= (async () => {
       const dir = join(this.root, '.internal', 'lib');

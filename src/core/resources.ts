@@ -87,6 +87,11 @@ export class Resources {
     return this.asked.has(plainPath(path));
   }
 
+  /** Gives back all memory, once nothing is shown any more. */
+  release() {
+    this.cache.clear();
+    this.asked.clear();
+  }
   invalidate(path?: string) {
     if (path === undefined) return this.cache.clear();
     // Derived entries (frames) depend on other files, so drop them all with the changed one. None is made from code.

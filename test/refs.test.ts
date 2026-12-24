@@ -187,3 +187,14 @@ test('remembered references are read again only where something changed', async 
   await refs.users('/a/x.png');
   assert.deepEqual(await refs.users('/a/x.png'), ['/c.atlas']);
 });
+
+test('a project that gave back its memory reads everything again', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'release-'));
+  writeFileSync(join(root, 'game.project'), '');
+  writeFileSync(join(root, 'a.lua'), 'return 1');
+  const source = new ProjectSource(root);
+  assert.deepEqual(await source.list([]), ['/a.lua', '/game.project']);
+  source.release();
+  writeFileSync(join(root, 'b.lua'), 'return 2');
+  assert.deepEqual(await source.list(['lua']), ['/a.lua', '/b.lua']);
+});

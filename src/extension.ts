@@ -83,8 +83,21 @@ class Projects implements vscode.Disposable {
       if (p.sessions.size) void this.useFields(root);
     }
   }
+  /** What was read for a project is dropped when no editor was open and nobody asked for anything during this time. */
+  private rests = new Map<string, NodeJS.Timeout>();
+  rest(root: string) {
+    clearTimeout(this.rests.get(root));
+    this.rests.set(root, setTimeout(() => {
+      this.rests.delete(root);
+      const p = this.projects.get(root);
+      if (!p || p.sessions.size) return;
+      p.source.release();
+      p.resources.release();
+    }, 60000));
+  }
   get(root: string): Project {
     let p = this.projects.get(root);
+    if (!p?.sessions.size) this.rest(root);
     if (p) return p;
     const defold = this.install(root);
     const source = new ProjectSource(root, defold?.jar, file => vscode.workspace.textDocuments.find(d => d.uri.scheme === 'file' && d.uri.fsPath === file)?.getText());
@@ -145,6 +158,7 @@ class Projects implements vscode.Disposable {
     return project;
   }
   dispose() {
+    for (const t of this.rests.values()) clearTimeout(t);
     for (const p of this.projects.values()) {
       p.spine.dispose();
       p.particles.dispose();
@@ -301,6 +315,7 @@ class VisualEditor implements vscode.CustomTextEditorProvider {
     ];
     panel.onDidDispose(() => {
       project.sessions.delete(handle);
+      if (!project.sessions.size) this.projects.rest(root);
       session.setVisible(false);
       version?.dispose();
       this.compare(project);
