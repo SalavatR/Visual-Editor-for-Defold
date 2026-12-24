@@ -1,0 +1,190 @@
+# Changelog
+
+## 0.29.1
+
+- Comparisons and merges open in the whole width of the editor instead of splitting the window.
+- Tile maps and sprites from tile sources have no thin lines at the edges of tiles any more.
+
+## 0.29.0
+
+- **Build and Run on Phone or Another Device…** restarts a debug build that runs there with your project, over the network. Saved files are loaded into it, and what it prints shows in the Defold output.
+- **Tile sources** show the collision outline of every tile, calculated by your Defold from the collision image.
+- Labels and GUI texts follow their arc when your Defold can do that (1.14.3 or newer). Selecting and clicking them goes by the arc.
+- Several GUIs in one collection: what is deeper is drawn first, like in the Defold editor.
+- **Merge Visually**: a node that one side added on top stays on top when the other side moved nodes. It could end up below them.
+- A comparison keeps the focus when the file was opened just before. **Open as Text** and other commands could go to the other tab.
+
+## 0.28.0
+
+- **Forms follow your Defold**: the fields and choices come from the version that is installed and chosen for the project, so what a new version adds shows up without an update of this extension. A field that your version does not know is marked, and stays in the file until you remove it.
+- **Merge Visually** also settles conflicts in `game.project` and its additional files, setting by setting and library by library, and in materials, fonts, sprites and all other files with a form.
+- Spine models and Spine nodes of a GUI are drawn with the shaders and the tint of their material. Sprites whose material reads several textures are drawn with all of them. The constants of both can be tried out.
+- Changing a node of a GUI template keeps overrides of fields that this Defold does not know.
+- Several GUIs in one collection overlap in the same order as in the Defold editor.
+
+## 0.27.0
+
+- **Merge Visually** also settles conflicts in `.tpatlas`, `.tilemap` and `.tilesource`. Tiles next to each other that both sides changed are one choice; all other cells of both sides are kept.
+
+## 0.26.0
+
+- **Tile map editor** (`.tilemap`): brush of one or many tiles, eraser, rectangle and fill, tiles picked up from the map, mirrored and turned. One stroke is one undo step, and only the cells it touches change in the file.
+- **Tile source editor** (`.tilesource`): the tiles with their collision groups, giving a group to many tiles at once, animations made from selected tiles and played.
+- Comparing versions marks every tile that differs.
+- A model that still uses a `.dae` file says that Defold no longer builds it.
+
+## 0.25.0
+
+- **New projects**: **Defold: New Defold Project…**, also in **File > New File…** and in the empty Explorer. It offers the templates, tutorials and samples of your Defold. The empty project comes from Defold itself, others are downloaded from GitHub when you choose them. Without Defold there is an empty project, too.
+
+## 0.24.0
+
+- **TexturePacker atlases** (`.tpatlas`) open in the atlas editor: every image cut out of its page, the pages themselves, animations with preview. Animations are made and changed here, images stay with TexturePacker. A page that does not fit its `.tpinfo` is reported.
+- Images of a `.tpinfo` that names its pages by their full path are now found in scenes and GUI.
+- **Add to “animation”** in the menu of images, for long atlases where dragging is a long way.
+- The preview in the atlas editor is no longer cut off.
+- The buttons to open and compare visually are there for `.appmanifest` files, too.
+
+## 0.23.0
+
+- **Spine: skins together.** Tick several skins of a `.spinescene` to see them worn at once. **Copy as Lua** gives the calls for a script.
+- **Spine: bones.** The **Bones** button (`B`) shows the bones where the project's plugin puts them, with a list to find one by name.
+- **Spine: `.skel`** files of Spine 4.2 are shown like `.spinejson`, everywhere.
+- **Spine: second color** (tint black) of slots and animations.
+
+## 0.22.1
+
+- Fixed: the `.appmanifest` form did not open, because a file was missing in the package of 0.22.0.
+
+## 0.22.0
+
+- **`.appmanifest` form**: leave out parts of the engine and choose graphics, with the choices of the installed Defold version. Works with undo and comparing with git. Like in Defold, comments in the file are lost when a setting is changed; the form says so before.
+- Settings files such as `game.project.release` or `test.project` open in the form of `game.project`.
+
+## 0.21.0
+
+- **`game.builds`**: named sets of settings files for the whole team. A set uses files and other sets, and can hold settings of its own, with environment variables. Choose one in **Defold: Setup**, above its name in the file, or with **Defold: Choose Build Settings**.
+- Sets can be created from the `--settings` in a Makefile, and copied as arguments for Bob.
+
+## 0.20.0
+
+- **Several settings files in one build**, like `--settings` of Bob: choose files such as `game.project.release` in **Defold: Setup** and put them in order. Building, running, hot reload and fetching libraries use them. Sets you used before are one click away, also with **Defold: Choose Build Settings**.
+
+## 0.19.0
+
+- **Defold: Setup** opens in the first project: which Defold is used, whether the libraries are there, and what does not work without them.
+- All installed versions of Defold are found, and each project can have its own. Open editors follow without a reload. The version is in the status bar.
+- One switch opens the files of a project in the visual editors.
+- If there is no Defold, the official release can be downloaded.
+- Collections and game objects show the GUI of their components.
+
+## 0.18.0
+
+- Collision shapes have handles for their size (T).
+- Renaming an image changes its name in sprites, GUI nodes and particles. Scripts and skeletons that still use the old name are listed.
+- Particles in scenes and in the particle editor are drawn with the shaders of their material, and its constants can be tried out.
+- Comparing forms with git marks the changed fields and steps through them.
+
+## 0.17.0
+
+- **Animations of models** play in scenes: select a model and choose one under **Try animation**. Nothing is written to files.
+- `.model` files open with a preview: the model with its materials, its animations, a time line and different speeds.
+- `default_animation` of a model suggests the names that exist.
+
+## 0.16.0
+
+- **Materials on models**: models are drawn with the shaders, constants and images of your materials, separately for every material of the model. Skinned models are shown in the pose of the file.
+- **Try material constants**: select an object with a material of its own and play with the constants below its properties, as numbers or colors. Nothing is written to files. Materials that show nothing until a script sets their constants come to life with the first value.
+
+## 0.15.0
+
+- **Check for Updates** in `game.project`: shows which libraries have a newer version and updates the address with one click. New major versions are marked and left out of “Update … Libraries”. Works with GitHub, GitLab, Bitbucket and Gitea, private repositories included. Nothing is asked before you press the button.
+
+## 0.14.0
+
+- **Merge Visually**: a file with merge conflicts opens as two pictures, the current branch on the left and the incoming change on the right. You decide object by object; everything that does not conflict is merged by itself, down to single properties. Works for collections, game objects, GUIs, atlases, particle effects and Spine scenes.
+- **Exact comparison with git**: an older version is shown with the images, templates, materials and other files of its own time.
+
+## 0.13.0
+
+- **Nested collections**: select an object inside a collection that the open one uses, at any depth, and set its script properties for that copy only. The change is stored in the open file, and objects with such changes stand out in the outline.
+- A script below a referenced `.go` shows the properties of that object too, not only the object itself.
+
+## 0.12.0
+
+- **Text as in the game**: GUI texts and labels are laid out by the installed Defold and drawn with the shaders of their material, with outline, shadow and line breaks. Vector and bitmap fonts work too.
+- **Materials in scenes**: sprites, tile maps and GUI nodes are drawn with the shaders of your materials. **Play** runs shaders that have a `time` constant.
+- **Screen sizes**: choose a phone, a tablet or any other size in the toolbar of a GUI to see what anchors, adjust modes and layouts do there.
+- Tint and sharp (nearest) filtering of materials and of `game.project` are respected.
+
+## 0.11.0
+
+- **Packed atlas**: “Packed” (`V`) shows the texture as the installed Defold packs it: real size, number of pages, how much of it is used, and the outline of every image. Click an image on the page to edit it.
+- **Particle time line**: drag to stop an effect at a moment. The same moment always looks the same, and changes show up at once.
+- **Emitter size**: the Size tool (`T`) has handles for the size of emitters.
+
+## 0.10.0
+
+- **Font preview**: a `.font` shows your own text, laid out by the installed Defold and drawn with the shaders of its material. It lists characters the font does not have.
+- **Material preview**: a `.material` is drawn on a quad, floor, cube or sphere with its real shaders. Shader mistakes show up while you type, with the file and line. Images and constants can be tried out without changing the file.
+
+## 0.9.0
+
+- **Project settings**: `game.project` opens as a form, with the descriptions, defaults and choices of the installed Defold and of your extensions. Search, a filter for what the file sets, and visual comparison with git.
+- **Fetch Libraries** downloads the dependencies with Defold's own tools. The form shows which ones are missing.
+- **New Defold File…** in the Explorer creates a resource from the templates of Defold and of extensions.
+- Tokens in library URLs are no longer written to the output.
+
+## 0.8.0
+
+- **Spine scenes**: `.spinescene` opens in the visual editor, with its animations and skins, a timeline, events and playback speed. Images missing from the atlas are listed.
+- `.spinemodel` files open in the resource editor.
+- Playing a scene always starts at the beginning of its animations.
+
+## 0.7.0
+
+- **Hot reload**: while a game started with **Build and Run** is running, saved files are built and loaded into it. Turn it off with `visualEditorForDefold.reloadOnSave` and use the **Hot Reload** command instead.
+- Build errors show in the Problems panel, with their line.
+- Builds after the first one are faster, as the builder stays loaded for three minutes.
+- **Stop Game** command.
+- Fixed: a library was not fetched before a build when others were already there.
+- Fixed: hidden folders such as `.deps` were taken for a part of the project when building.
+
+## 0.6.0
+
+- **Find References in Project**: where a file, or anything in a folder, is used. Right-click it in the Explorer.
+- References follow when files and folders are renamed or moved in the Explorer, in resources, scripts, shaders and `game.project`. VS Code asks first and can show a preview; undo takes back the move together with the changes.
+- **Check for Broken References**: missing files, and animations that are not in their atlas or skeleton.
+- Folders listed in `.defignore` are left out of the project.
+
+## 0.5.0
+
+- Particle effects are played in scenes, GUI and their own editor (P), simulated by the particle library of the installed Defold.
+- Visual editor for `.particlefx` files: emitters and modifiers in the outline and in the view, curves with points and tangents, spread, comparison with Git.
+- Fixed: images with additive, multiply or screen blending were drawn wrongly where nothing lies behind them.
+
+## 0.4.0
+
+- Visual editor for `.atlas` files: thumbnails, filter, animation preview with playback (P), a pivot handle, drag and drop of frames, editing several items at once, comparison with Git.
+- Fixed: sprites from an atlas with a vertical pivot other than 0.5 were drawn at the wrong height in scenes.
+- Fixed: images from libraries and builtins, and Spine poses calculated by the project's extension, did not reach the page in VS Code.
+
+## 0.3.0
+
+- Spine skeletons are drawn in scenes and GUI, with animation playback (P). They are posed by the Spine extension that `game.project` depends on.
+- Fixed: files of a library could come from a former version left in `.internal/lib`.
+- Animation and skin names are suggested in the properties; wrong names are reported.
+- Fixed: a thin dark line around images with transparent borders.
+
+## 0.2.0
+
+- Visual editor for `.gui` files, with templates, layouts, layers and clipping.
+- Visual comparison with the committed version.
+- Labels are drawn with the project font.
+- Objects can be hidden in the editor (H).
+- Hidden tabs are unloaded and restored.
+- Fixed: editing a file with mixed line endings rewrote every line.
+
+## 0.1.0
+
+First version: scene editor for `.collection` and `.go`, forms for other resources, build and run.

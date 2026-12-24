@@ -1,0 +1,11 @@
+**
+!dist/extension.js
+!dist/webview.js
+!dist/webview.css
+!dist/java/**
+!package.json
+!README.md
+!ROADMAP.md
+!CHANGELOG.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md

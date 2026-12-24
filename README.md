@@ -1,0 +1,228 @@
+# Visual Editor for Defold
+
+*Unofficial, not affiliated with the Defold Foundation.*
+
+Visual editors for [Defold](https://defold.com) projects inside VS Code and compatible editors. The goal is to make the separate Defold Editor unnecessary. This is an early version: `ROADMAP.md` lists what is missing.
+
+![A collection with tile maps, particles, a Spine skeleton and a GUI](screenshots/01-scene-2d.webp)
+
+## What works
+
+**Scene editor** for `.collection` and `.go`
+- 2D and 3D view with sprites, atlases, TexturePacker atlases (`.tpatlas`), tile maps, labels, collision shapes and glTF models. Other components show as icons.
+- Sprites, tile maps, models, particles in scenes and GUI nodes use the shaders of your materials, and text is laid out by the installed Defold. **Play** runs shaders with a constant called `time`. A material whose constants are all zero waits for a script to set them, so what uses it is drawn the standard way until you try some values.
+- GUI components are drawn in front of the objects, with the outline of the screen. Click one to select its object; its nodes are changed in the `.gui` itself. A GUI that a script fills at run time shows as an icon.
+- **Try material constants**: with an object selected whose material has shaders of its own, open this below the properties and change the constants as numbers or colors. The values hold for every object with that material, only in this editor, and are never written to files.
+- **Try animation**: with a model selected, choose one of its animations and it starts to play, together with everything else that **Play** (`P`) moves. The choice holds for every object with that mesh, only in this editor. A model with a default animation shows it without that, others stand in the pose of their file.
+- What Defold calculated is kept on disk, so a file you open again needs no Java.
+- If Defold is not found, the toolbar says **Text: approximate** and the text is drawn by the browser.
+- Move, rotate and scale with handles. Hold Shift to snap. The Size tool (T) has handles for collision shapes: they grow around their middle, and with Alt the other side of a box stays in place.
+- Outline with filter, multi-selection, rename, duplicate, copy and paste between files, and drag and drop to change the parent.
+- Spine skeletons drawn in scenes and GUI with their skin and default animation. **Play** runs the animations; nothing is redrawn while they are stopped.
+  - Poses come from the Spine extension in the dependencies of your `game.project`, the same plugin and version that the Defold editor uses. It runs in a helper process with Defold's own Java, which ends after 20 seconds without work.
+  - Without it (libraries not fetched, Defold not found, or an old version of the extension such as 4.5) the toolbar says **Spine: approximate** and a simpler calculation is used. Hover it for the reason.
+- **Spine scenes** (`.spinescene`, with `.spinejson` or `.skel` of Spine 4.2): choose an animation and a skin, or tick several skins to see them together, show the bones, play them at any speed, drag the timeline or go frame by frame with `,` and `.`. Events are marked on the timeline. What you choose here is not written to the file.
+- Properties for every built-in component type, Spine models, and `go.property()` values from scripts, including per-instance overrides.
+- Script properties of objects inside nested collections, set for one copy and stored in the open file. Click a collection, then click again to reach the object inside.
+- Resources from fetched libraries and Defold's builtins.
+
+| 3D view with animated models | Handles of a collision shape |
+| --- | --- |
+| ![3D view with animated models](screenshots/02-scene-3d.webp) | ![Handles of a collision shape](screenshots/04-collision-shapes.webp) |
+
+| Script properties inside a nested collection | Spine scene with its bones | Spine scene with its animations |
+| --- | --- | --- |
+| ![Script properties inside a nested collection](screenshots/03-nested-overrides.webp) | ![Spine scene with its bones](screenshots/14-spine-bones.webp) | ![Spine scene with its animations](screenshots/15-spine-animation.webp) |
+
+**GUI editor** for `.gui`
+- Boxes, text, pies and templates drawn with the project's own textures and fonts, in the order Defold draws them: layers, clipping (also inverted), inherited alpha, nine-slice.
+- Move, rotate, scale and resize with handles. Add, rename, duplicate, copy between files, reorder.
+- Nodes that come from a template can be changed in place. Only the difference is stored, as an override, and can be reset value by value.
+- Layouts: pick one in the toolbar, and what you change applies to that layout only.
+- See the GUI on a phone, a tablet or a screen of any size: nodes follow their anchors and adjust modes, and the layout is chosen by the shape of the screen. To move nodes with the mouse, go back to the design size.
+- Renaming a texture, font, layer or material updates the nodes that use it.
+
+| GUI editor | The same GUI on another screen |
+| --- | --- |
+| ![GUI editor](screenshots/05-gui.webp) | ![The same GUI on another screen](screenshots/06-gui-screens.webp) |
+
+**Visual comparison** of `.collection`, `.go`, `.gui`, `.atlas`, `.tpatlas`, `.tilemap`, `.tilesource` and `.particlefx`: press **Compare Visually with Git** to see the committed version on the left and the current one on the right. Added, removed and changed objects are marked, both views move together, and the arrows step through the changes. The button also switches an open text comparison to the visual one. The older version is shown with the images, templates and materials it had then. Files that git does not know are taken from disk. Forms, such as a material or a tile source, mark the changed fields in the same way.
+
+![Comparing a GUI with Git](screenshots/29-compare-git.webp)
+
+**Merge Visually** settles merge conflicts in `.collection`, `.go`, `.gui`, `.atlas`, `.tpatlas`, `.particlefx`, `.spinescene`, `.tilemap`, `.tilesource`, `game.project` and all files with a form except `.appmanifest`. Use the button in the editor title, the menu of the file under Merge Changes, or **Resolve Visually** in a file with conflict marks. Your branch is on the left, the incoming change on the right. Choose a side for every object in conflict, then press **Finish Merge**: other changes of both sides are kept. The result can be undone, and it is up to you to save and stage it. If one side deleted the whole file, decide that in Source Control.
+
+![Merging two versions of a GUI](screenshots/28-merge.webp)
+
+**New projects** from Defold's own templates, tutorials and samples: run **Defold: New Defold Project…** or use the button in an empty Explorer.
+
+![New project](screenshots/25-new-project.webp)
+
+**Tile maps and tile sources**
+- `.tilemap`: paint with one or many tiles (B), erase (E), fill a rectangle (R) or connected cells (F). Hold Shift and drag to pick tiles up from the map. X and Y mirror the brush, Z turns it. The right mouse button moves the map, Cmd or Ctrl with the wheel zooms.
+- `.tilesource`: drag over tiles, or hold Shift for all tiles in between, then make an animation from them or give them a collision group. Animations play in the side panel.
+
+| Painting a tile map | Tile source with collision outlines and groups |
+| --- | --- |
+| ![Painting a tile map](screenshots/11-tilemap.webp) | ![Tile source with collision outlines and groups](screenshots/10-tilesource.webp) |
+
+**Atlas editor** for `.atlas` files, and for `.tpatlas` files of the TexturePacker extension, where images come from the `.tpinfo` and only animations are made here
+
+- All images and animations at a glance, with a filter, sizes and problems such as missing files or repeated names.
+- Add several images at once, make an animation from the selection, drag images and frames into place (or Alt+←/→).
+- Play animations (P) and drag the pivot; hold Shift to snap it.
+- Set a property of several selected images or animations together.
+- **Packed** (V) shows the texture as Defold packs it: its real size, the pages, how much is used and where every image is. It is packed only while you look at it.
+
+| Atlas editor | The atlas as Defold packs it | TexturePacker atlas |
+| --- | --- | --- |
+| ![Atlas editor](screenshots/07-atlas.webp) | ![The atlas as Defold packs it](screenshots/08-atlas-packed.webp) | ![TexturePacker atlas](screenshots/09-texturepacker.webp) |
+
+**Particle editor** for `.particlefx` files
+
+- Press Play (P) to see the effect, here and in the scenes and GUI that use it. Defold's own particle library calculates it, so Defold has to be installed. Nothing runs while it is stopped.
+- Emitters and modifiers in the outline and in the view: add, move, rotate, reorder (Alt+↑/↓), duplicate, copy between files. Drag a modifier onto another emitter to move it. H hides an emitter while you work on the rest.
+- Every value over time as a curve: drag points and tangents, double-click to add or remove a point.
+- Drag the time line to stop the effect at a moment. The Size tool (T) has handles for the size of an emitter.
+
+| Particle editor | Curves of a particle emitter |
+| --- | --- |
+| ![Particle editor](screenshots/12-particles.webp) | ![Curves of a particle emitter](screenshots/13-particle-curves.webp) |
+
+**References**
+
+- Right-click a file or folder and choose **Find References in Project**.
+- Rename or move files and folders in the Explorer: everything that names them is updated, including `require` and `game.project`. VS Code asks first and offers a preview, and undo takes it all back.
+- An image in an atlas is played by its file name. Rename the file, and sprites, GUI nodes and particles use the new name. If scripts or skeletons still have the old one, you get a list of the places to change by hand.
+- **Defold: Check for Broken References** lists missing files and animations.
+- Limits: names that scripts put together from pieces, paths in `.json` and other data files, and moves outside VS Code (terminal, Git) are not followed.
+
+The project is read when you ask, nothing is indexed in the background.
+
+![Where a file is used](screenshots/22-references.webp)
+
+**Model preview** for `.model`: the model with its materials from all sides, a list of its animations with a time line (`P` plays, `,` and `.` step), and its properties. Names and lengths are those the game uses, also for an `.animationset`.
+
+![Model preview](screenshots/16-model.webp)
+
+**Resource forms** for `.material`, `.font`, `.input_binding` and other text resources.
+
+![Form for input bindings](screenshots/21-resource-form.webp)
+
+**App manifests**: `.appmanifest` files have the form of the installed Defold, with the choices of that version. Settings files such as `game.project.release` open in the same form as `game.project`.
+
+![App manifest](screenshots/20-app-manifest.webp)
+
+**Project settings** for `game.project`
+
+- Every setting with its description, default and choices. They come from the Defold version you have installed and from the extensions of the project.
+- Only the line you change is rewritten. As in Defold, a value equal to the default is left out of the file.
+- Libraries: add or remove URLs, see which are not there yet, and press **Fetch Libraries**. **Check for Updates** asks the servers of your libraries for their versions with your own Git sign-ins, or with the token in the address, which only goes to that server. It is not known in advance whether a newer library works with your version of Defold, so read its notes (↗).
+
+![Project settings](screenshots/19-project-settings.webp)
+
+**Previews of fonts and materials**
+
+- `.font`: type any text and see it as in the game, with outline and shadow. Characters that are missing from the font are listed.
+- `.material`: the real shaders on a quad, floor, cube or sphere. Saving or typing in a `.vp`, `.fp` or `.glsl` updates the picture; mistakes are shown with their file and line.
+- Values that scripts set in the game can be tried out under **Try other constants**. The file does not change.
+
+| Font preview | Material preview |
+| --- | --- |
+| ![Font preview](screenshots/18-font.webp) | ![Material preview](screenshots/17-material.webp) |
+
+**New files**: right-click a folder and choose **New Defold File…**
+
+| New Defold file | All commands |
+| --- | --- |
+| ![New Defold file](screenshots/26-new-file.webp) | ![All commands](screenshots/27-commands.webp) |
+
+**Build and run** with the Defold version you have installed. Errors show in the Problems panel.
+
+![Build errors](screenshots/31-build-errors.webp)
+
+**On a phone**: start a debug build of the game there (or the Defold dev app) in the same network, then run **Defold: Build and Run on Phone or Another Device…** and enter its address. The game restarts with your project and takes saved files like one on this computer. Built files are only given to that device. The system may ask whether VS Code may accept connections: allow it.
+
+![Run on a phone](screenshots/32-run-on-phone.webp)
+
+**Hot reload**: while the game runs, every saved file is built and loaded into it, also images saved by other programs. A change in an image, shader or GUI template reaches the atlas, material or GUI that uses it.
+
+- Scripts keep their state and get `on_reload(self)`. A changed collection creates its objects anew.
+- `game.project`, native code and files loaded with `sys.load_resource` need a new start.
+- Set `visualEditorForDefold.reloadOnSave` to `false` to reload only with **Defold: Hot Reload**.
+
+![Hot reload](screenshots/30-hot-reload.webp)
+
+Files are edited in place: only the values you change are rewritten, so diffs stay small. Undo, save and source control work as for any text file, and both the text and the visual editor can be open at once.
+
+## Getting started
+
+1. Open a folder that contains `game.project`. The first time, **Defold: Setup** opens. You get back to it with that command, or by clicking the Defold version in the status bar.
+2. Choose the Defold for this project. All installed versions are listed. If there is none, **Download Latest…** gets the official release from GitHub (about 270 to 290 MB, only after you agree), checks it, and keeps it in the storage of this extension.
+3. Tick **Open the files of this project in the visual editors**, or press **Open Visual Editor** in the title of an editor.
+
+![Setup page](screenshots/23-setup.webp)
+
+Without Defold you can edit scenes, GUI and atlases, compare, merge and find references. Building, particles, exact texts and Spine poses, previews of fonts and materials, builtin resources and descriptions of settings come from it, and it brings the Java that they need.
+
+| Key | Action |
+| --- | --- |
+| W, E, R, T | Move, rotate, scale, resize (GUI) |
+| H | Hide in the editor only |
+| P | Play or stop animations and moving shaders |
+| B | Spine scene: show or hide the bones |
+| , and . | Spine scene: one frame back or forward |
+| Alt + Up, Down | Change the drawing order (GUI) |
+| F | Frame the selection |
+| Shift + drag a handle | Snap |
+| Right or middle drag, Space + drag | Pan (right drag orbits in 3D) |
+| Alt + drag | Orbit in 3D |
+| F2, Delete, Cmd/Ctrl + D, C, V | Rename, delete, duplicate, copy, paste |
+
+Click an object to select it and click again to reach its component. In a GUI, click again to reach the inside of a template, or a node below.
+
+Tabs you cannot see are unloaded to save memory, and come back with the same view and selection.
+
+**Building** runs Defold's own `bob`. If the project uses native extensions, bob uploads their source to the build server set in the project, `build.defold.com` by default, just like the Defold Editor does. Output goes to `build/defold-studio`.
+
+**Several settings files** can be applied on top of `game.project`, as with `--settings` of Bob: choose and order them in **Defold: Setup**. Later files win. The choice is kept for each project on your computer, not in the project.
+
+To share them with your team, name them in `game.builds` next to `game.project`:
+
+```ini
+[web]
+use = game.project.web
+
+[web debug]
+use = web, game.project.web.debug
+project.revision = ${REVISION:-dev}
+```
+
+`use` lists files and other sets, applied from left to right. A key with a dot is a setting of the set itself and is applied after them; `${NAME}` is an environment variable and `${NAME:-value}` has a value for when it is not set. **Save as Set** and **Create Sets from the Makefile** in the setup write this file for you. Bob does not know it: **Copy for Bob** gives the same settings as `--settings` arguments.
+
+![Sets of settings files](screenshots/24-build-sets.webp)
+
+## Development
+
+```
+npm install
+npm test                # format layer and scene operations
+npm run check           # types
+npm run test:vscode     # inside the installed VS Code, with a throwaway profile (Node 20.10+); set MEASURE=<scene file> to also report idle CPU
+npm run harness -- path/to/file.collection    # the editor in a browser, on an in-memory copy
+npm run corpus -- path/to/project             # read-only check of the format layer on a real project
+npm run corpus:gui -- path/to/project         # the same for loading and editing .gui files
+npm run corpus:spine -- path/to/project       # poses every animation of every Spine skeleton
+npm run compare:spine -- path/to/project      # own Spine calculation against the project's plugin
+npm run build:java                            # after changing a file in java/; needs a JDK
+```
+
+`src/core` has no dependency on VS Code or the DOM. `src/host` is the Node side, `src/webview` the UI. `resources/schema.json` is generated from Defold's protobuf descriptors with `java/SchemaBridge.java`. The extension runs the same program with the Defold that is installed, so new fields show up without an update; the file is used when there is no Defold.
+
+## Pictures
+
+The pictures show a demo project made from the Platformer Game template of Defold, with graphics by [Kenney](https://kenney.nl). The dragon was drawn for this project.
+
+## Licenses
+
+This extension is under the [MIT license](LICENSE). The software of others in it is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

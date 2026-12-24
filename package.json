@@ -1,0 +1,350 @@
+{
+  "name": "visual-editor-for-defold",
+  "displayName": "Visual Editor for Defold",
+  "description": "Visual scene, GUI and resource editors for the Defold game engine, inside VS Code.",
+  "version": "0.29.1",
+  "publisher": "SalavatR",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "defold",
+    "gamedev",
+    "scene editor",
+    "collection",
+    "game object",
+    "gui",
+    "spine",
+    "atlas"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "workspaceContains:**/game.project"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "ini",
+        "filenames": [
+          "game.builds"
+        ]
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "visualEditorForDefold.scene",
+        "displayName": "Defold Scene Editor",
+        "selector": [
+          {
+            "filenamePattern": "*.collection"
+          },
+          {
+            "filenamePattern": "*.go"
+          },
+          {
+            "filenamePattern": "*.gui"
+          },
+          {
+            "filenamePattern": "*.atlas"
+          },
+          {
+            "filenamePattern": "*.tpatlas"
+          },
+          {
+            "filenamePattern": "*.particlefx"
+          },
+          {
+            "filenamePattern": "*.spinescene"
+          }
+        ],
+        "priority": "option"
+      },
+      {
+        "viewType": "visualEditorForDefold.form",
+        "displayName": "Defold Resource Editor",
+        "selector": [
+          {
+            "filenamePattern": "*.{tilesource,tilemap,sprite,spinemodel,label,factory,collectionfactory,collectionproxy,collisionobject,sound,camera,model,mesh,material,font,input_binding,render,render_target,display_profiles,texture_profiles,appmanifest}"
+          },
+          {
+            "filenamePattern": "game.project"
+          },
+          {
+            "filenamePattern": "game.project.*"
+          },
+          {
+            "filenamePattern": "*.game.project"
+          }
+        ],
+        "priority": "option"
+      }
+    ],
+    "commands": [
+      {
+        "command": "visualEditorForDefold.newProject",
+        "title": "New Defold Project…",
+        "category": "Defold"
+      },
+      {
+        "command": "visualEditorForDefold.newFile",
+        "title": "New Defold File…",
+        "category": "Defold",
+        "icon": "$(new-file)"
+      },
+      {
+        "command": "visualEditorForDefold.setup",
+        "title": "Setup",
+        "category": "Defold"
+      },
+      {
+        "command": "visualEditorForDefold.buildSettings",
+        "title": "Choose Build Settings",
+        "category": "Defold"
+      },
+      {
+        "command": "visualEditorForDefold.fetchLibraries",
+        "title": "Fetch Libraries",
+        "category": "Defold"
+      },
+      {
+        "command": "visualEditorForDefold.openVisual",
+        "title": "Open Visual Editor",
+        "category": "Defold",
+        "icon": "$(symbol-misc)"
+      },
+      {
+        "command": "visualEditorForDefold.openText",
+        "title": "Open as Text",
+        "category": "Defold",
+        "icon": "$(code)"
+      },
+      {
+        "command": "visualEditorForDefold.compare",
+        "title": "Compare Visually with Git",
+        "category": "Defold",
+        "icon": "$(compare-changes)"
+      },
+      {
+        "command": "visualEditorForDefold.merge",
+        "title": "Merge Visually",
+        "category": "Defold",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "visualEditorForDefold.build",
+        "title": "Build Project",
+        "category": "Defold"
+      },
+      {
+        "command": "visualEditorForDefold.run",
+        "title": "Build and Run",
+        "category": "Defold"
+      },
+      {
+        "command": "visualEditorForDefold.runOnDevice",
+        "title": "Build and Run on Phone or Another Device…",
+        "category": "Defold"
+      },
+      {
+        "command": "visualEditorForDefold.reload",
+        "title": "Hot Reload",
+        "category": "Defold",
+        "icon": "$(flame)",
+        "enablement": "visualEditorForDefold.running"
+      },
+      {
+        "command": "visualEditorForDefold.stop",
+        "title": "Stop Game",
+        "category": "Defold",
+        "enablement": "visualEditorForDefold.running"
+      },
+      {
+        "command": "visualEditorForDefold.findReferences",
+        "title": "Find References in Project",
+        "category": "Defold",
+        "icon": "$(references)"
+      },
+      {
+        "command": "visualEditorForDefold.checkReferences",
+        "title": "Check for Broken References",
+        "category": "Defold"
+      },
+      {
+        "command": "visualEditorForDefold.references.refresh",
+        "title": "Search Again",
+        "category": "Defold",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "visualEditorForDefold.references.clear",
+        "title": "Clear Results",
+        "category": "Defold",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "visualEditorForDefold.references.openVisual",
+        "title": "Open Visual Editor",
+        "category": "Defold",
+        "icon": "$(symbol-misc)"
+      }
+    ],
+    "viewsWelcome": [
+      {
+        "view": "explorer",
+        "contents": "[New Defold Project](command:visualEditorForDefold.newProject)",
+        "when": "workbenchState == empty"
+      }
+    ],
+    "menus": {
+      "file/newFile": [
+        {
+          "command": "visualEditorForDefold.newProject",
+          "group": "file"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "visualEditorForDefold.merge",
+          "group": "navigation",
+          "when": "git.activeResourceHasMergeConflicts && resourceExtname =~ /^\\.(collection|go|gui|atlas|tpatlas|particlefx|spinescene|tilemap|tilesource|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|material|font|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|project)$/"
+        },
+        {
+          "command": "visualEditorForDefold.openVisual",
+          "group": "navigation",
+          "when": "!activeCustomEditorId && !isInDiffEditor && resourceExtname =~ /^\\.(collection|go|atlas|tpatlas|tilesource|tilemap|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|material|font|particlefx|spinescene|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|appmanifest|gui|project)$/"
+        },
+        {
+          "command": "visualEditorForDefold.openText",
+          "group": "navigation",
+          "when": "activeCustomEditorId =~ /^visualEditorForDefold\\./"
+        },
+        {
+          "command": "visualEditorForDefold.compare",
+          "group": "navigation",
+          "when": "activeCustomEditorId =~ /^visualEditorForDefold\\./ || isInDiffEditor && resourceExtname =~ /^\\.(collection|go|atlas|tpatlas|tilesource|tilemap|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|material|font|particlefx|spinescene|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|appmanifest|gui|project)$/"
+        },
+        {
+          "command": "visualEditorForDefold.findReferences",
+          "group": "5_defold",
+          "when": "visualEditorForDefold.active && !isInDiffEditor && resourceScheme == file"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "visualEditorForDefold.newFile",
+          "group": "navigation@2",
+          "when": "visualEditorForDefold.active && resourceScheme == file"
+        },
+        {
+          "command": "visualEditorForDefold.compare",
+          "group": "3_compare",
+          "when": "resourceExtname =~ /^\\.(collection|go|atlas|tpatlas|tilesource|tilemap|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|material|font|particlefx|spinescene|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|appmanifest|gui|project)$/"
+        },
+        {
+          "command": "visualEditorForDefold.findReferences",
+          "group": "4_search",
+          "when": "visualEditorForDefold.active && resourceScheme == file"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "visualEditorForDefold.references.refresh",
+          "group": "navigation@1",
+          "when": "view == visualEditorForDefold.references"
+        },
+        {
+          "command": "visualEditorForDefold.references.clear",
+          "group": "navigation@2",
+          "when": "view == visualEditorForDefold.references"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "visualEditorForDefold.references.openVisual",
+          "group": "inline",
+          "when": "view == visualEditorForDefold.references && viewItem == visual"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "visualEditorForDefold.references.refresh",
+          "when": "false"
+        },
+        {
+          "command": "visualEditorForDefold.references.clear",
+          "when": "false"
+        },
+        {
+          "command": "visualEditorForDefold.references.openVisual",
+          "when": "false"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "visualEditorForDefold.merge",
+          "group": "1_modification",
+          "when": "scmProvider == git && scmResourceGroup == merge && resourceExtname =~ /^\\.(collection|go|gui|atlas|tpatlas|particlefx|spinescene|tilemap|tilesource|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|material|font|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|project)$/"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Visual Editor for Defold",
+      "properties": {
+        "visualEditorForDefold.editorPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Path to the Defold installation (`Defold.app` on macOS, the Defold folder on Windows and Linux). Used for builtin resources and for building. Leave empty to detect it automatically. **Defold: Setup** lists all versions that were found and chooses one for each project."
+        },
+        "visualEditorForDefold.reloadOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Load saved files into the running game right away. When off, use the Hot Reload command."
+        }
+      }
+    },
+    "views": {
+      "explorer": [
+        {
+          "id": "visualEditorForDefold.references",
+          "name": "Defold References",
+          "when": "visualEditorForDefold.hasResults"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "node scripts/build.mjs --production",
+    "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "check": "tsc --noEmit",
+    "test": "node scripts/build.mjs --test && node --test dist/test/*.test.js",
+    "corpus": "node scripts/build.mjs --test && node dist/test/corpus.js",
+    "harness": "node scripts/build.mjs --test && node dist/test/harness.js",
+    "test:vscode": "node scripts/build.mjs --test && node --experimental-websocket scripts/vscode-test.mjs",
+    "package": "vsce package --allow-missing-repository --baseImagesUrl https://github.com/SalavatR/Visual-Editor-for-Defold/raw/HEAD && node scripts/check-package.mjs",
+    "corpus:gui": "node scripts/build.mjs --test && node dist/test/gui-corpus.js",
+    "corpus:spine": "node scripts/build.mjs --test && node dist/test/spine-corpus.js",
+    "build:java": "sh scripts/build-java.sh",
+    "compare:spine": "node scripts/build.mjs --test && node dist/test/spine-compare.js",
+    "corpus:particles": "node scripts/build.mjs --test && node dist/test/particle-corpus.js",
+    "corpus:atlas": "node scripts/build.mjs --test && node dist/test/atlas-corpus.js",
+    "corpus:refs": "node scripts/build.mjs --test && node dist/test/refs-corpus.js",
+    "time:reload": "node scripts/build.mjs --test && node dist/test/reload-time.js"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/three": "^0.188.0",
+    "@types/vscode": "1.90",
+    "@vscode/vsce": "^3.9.2",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0",
+    "typescript": "^5.9.3"
+  }
+}

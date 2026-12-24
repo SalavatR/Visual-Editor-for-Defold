@@ -1,0 +1,22 @@
+// Writes a tiny Defold project for the VS Code and build tests: node scripts/make-fixture.mjs <dir>
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { deflateSync, crc32 } from 'node:zlib';
+import { dirname, join } from 'node:path';
+const dir = process.argv[2];
+const put = (p, d) => (mkdirSync(dirname(join(dir, p)), { recursive: true }), writeFileSync(join(dir, p), d));
+const table = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+const crc = b => crc32 ? crc32(b) : (b.reduce((c, x) => table[(c ^ x) & 255] ^ (c >>> 8), 0xffffffff) ^ 0xffffffff) >>> 0;
+const chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), l = Buffer.alloc(4), c = Buffer.alloc(4); l.writeUInt32BE(d.length); c.writeUInt32BE(crc(b)); return Buffer.concat([l, b, c]); };
+const png = (w, h, px) => { const raw = Buffer.alloc((w * 4 + 1) * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set(px(x, y), y * (w * 4 + 1) + 1 + x * 4); const head = Buffer.alloc(13); head.writeUInt32BE(w); head.writeUInt32BE(h, 4); head.set([8, 6, 0, 0, 0], 8); return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]); };
+put('game.project', '[project]\ntitle = Fixture\n\n[bootstrap]\nmain_collection = /main/main.collectionc\n\n[display]\nwidth = 640\nheight = 480\n');
+put('main/hero.png', png(64, 64, (x, y) => [x * 4, y * 4, 160, (x - 32) ** 2 + (y - 32) ** 2 < 1000 ? 255 : 0]));
+put('spare/other.png', png(48, 64, (x, y) => [y * 4, x * 4, 60, 255]));
+put('main/main.atlas', 'images {\n  image: "/main/hero.png"\n}\n');
+put('main/hero.script', 'go.property("speed", 10)\nfunction init(self) print("FIXTURE speed " .. self.speed .. " at " .. tostring(go.get_position())) end\n');
+put('main/hero.go', 'components {\n  id: "script"\n  component: "/main/hero.script"\n}\nembedded_components {\n  id: "sprite"\n  type: "sprite"\n  data: "default_animation: \\"hero\\"\\n"\n  "material: \\"/builtins/materials/sprite.material\\"\\n"\n  "textures {\\n"\n  "  sampler: \\"texture_sampler\\"\\n"\n  "  texture: \\"/main/main.atlas\\"\\n"\n  "}\\n"\n  ""\n}\n');
+put('main/main.collection', 'name: "main"\ninstances {\n  id: "hero"\n  prototype: "/main/hero.go"\n  position {\n    x: 320.0\n    y: 240.0\n  }\n}\nscale_along_z: 0\n');
+put('input/game.input_binding', 'mouse_trigger {\n  input: MOUSE_BUTTON_1\n  action: "touch"\n}\n');
+put('main/button.gui', 'textures {\n  name: "main"\n  texture: "/main/main.atlas"\n}\nnodes {\n  position {\n    x: 5.0\n  }\n  type: TYPE_BOX\n  texture: "main/hero"\n  id: "icon"\n  size_mode: SIZE_MODE_AUTO\n}\nmaterial: "/builtins/materials/gui.material"\nadjust_reference: ADJUST_REFERENCE_PARENT\n');
+put('main/hud.gui_script', 'function init(self)\n  local n = gui.get_node("button/icon")\n  print("GUI " .. tostring(gui.get_position(n)) .. " " .. gui.get_text(gui.get_node("title")))\nend\n');
+put('main/hud.gui', 'script: "/main/hud.gui_script"\nfonts {\n  name: "default"\n  font: "/builtins/fonts/default.font"\n}\nnodes {\n  position {\n    x: 320.0\n    y: 240.0\n  }\n  size {\n    x: 200.0\n    y: 100.0\n  }\n  type: TYPE_BOX\n  id: "panel"\n}\nmaterial: "/builtins/materials/gui.material"\nadjust_reference: ADJUST_REFERENCE_PARENT\n');
+put('main/look.material', 'name: "look"\ntags: "tile"\nvertex_program: "/builtins/materials/sprite.vp"\nfragment_program: "/builtins/materials/sprite.fp"\nvertex_constants {\n  name: "view_proj"\n  type: CONSTANT_TYPE_VIEWPROJ\n}\nfragment_constants {\n  name: "tint"\n  type: CONSTANT_TYPE_USER\n  value {\n    x: 1.0\n    y: 1.0\n    z: 1.0\n    w: 1.0\n  }\n}\n');

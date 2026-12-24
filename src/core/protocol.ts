@@ -1,0 +1,138 @@
+import type { Op, Path } from './edit';
+import type { Inside, SceneNode } from './scene';
+import type { Section } from './properties';
+import type { Atlas } from './atlas';
+import type { MaterialPreview, SceneText, TextRequest } from './material';
+import type { SettingsForm } from './settings';
+import type { SpineScene } from './spineScene';
+import type { Tiles } from './tiles';
+import type { Change } from './compare';
+import type { GuiInfo } from './gui';
+import type { CurvePoint, ParticleInfo, ParticleRequest } from './particles';
+import type { GuiKind, ResourceList } from './guiOps';
+import type { Conflict, Side } from './merge';
+import type { NewNode, ShapeKind } from './sceneOps';
+
+/** Camera of the flat view. */
+export interface View {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export type ToHost =
+  | { type: 'ready' }
+  | { type: 'select'; paths: Path[]; inside?: Inside }
+  | { type: 'edit'; ops: Op[] }
+  | { type: 'rename'; path: Path; id: string }
+  | { type: 'remove'; paths: Path[] }
+  | { type: 'duplicate'; paths: Path[] }
+  | { type: 'copy'; paths: Path[] }
+  | { type: 'paste'; path?: Path }
+  | { type: 'reparent'; path: Path; parent: Path | null }
+  | { type: 'add'; node: NewNode['what']; component?: string; path?: Path; at?: number[] }
+  | { type: 'scriptProperty'; path: Path; componentId?: string; instance?: string; prop: { id: string; type: string }; value: string | null }
+  | { type: 'addShape'; path: Path; shape: ShapeKind }
+  /** GUI only. */
+  | { type: 'addNode'; kind: GuiKind; path?: Path; at?: number[] }
+  | { type: 'addResource'; list: ResourceList | 'layers' }
+  | { type: 'move'; path: Path; by: -1 | 1 }
+  | { type: 'layout'; name: string; action: 'show' | 'add' | 'remove' }
+  /** The view moved or the selection changed; the other side of a comparison follows. */
+  | { type: 'peer'; view?: View; selection?: string[] }
+  /** Merging: go to a conflict, decide one (or all that are open), and write the result. */
+  | { type: 'mergeAt'; id: string }
+  | { type: 'choose'; id?: string; side: Side }
+  | { type: 'finishMerge' }
+  /** The file has conflict marks: show both versions. */
+  | { type: 'resolveConflict' }
+  /** Atlas only. Without `from` the host asks for files. */
+  | { type: 'addImages' }
+  | { type: 'pack'; id: number }
+  | { type: 'addAnimation'; from: Path[] }
+  | { type: 'addFrames'; path: Path; from?: Path[]; at?: number }
+  | { type: 'moveFrames'; path: Path; indices: number[]; at: number }
+  /** Particle effects only. */
+  | { type: 'addEmitter'; shape: string; at?: number[] }
+  | { type: 'resizeEmitter'; path: Path; size: Partial<Record<'X' | 'Y' | 'Z', number>> }
+  | { type: 'addModifier'; modifier: string; path?: Path }
+  | { type: 'curve'; path: Path; list: string; key: string; points: CurvePoint[]; spread?: number }
+  /** game.project only. A null value goes back to the default. */
+  | { type: 'setting'; category: string; key: string; value: string | string[] | null }
+  | { type: 'fetchLibraries' }
+  | { type: 'checkLibraries' }
+  /** Opens the page with the versions of a library. */
+  | { type: 'libraryPage'; url: string }
+  /** Tiles for a layer: x, y, tile and flags of each cell. */
+  | { type: 'paint'; id: number; layer: number; cells: number[] }
+  | { type: 'showLayer'; layer: number; visible: boolean }
+  | { type: 'tileGroup'; tiles: number[]; group: string }
+  | { type: 'tileAnimation'; from: number; to: number }
+  | { type: 'pick'; id: number; exts: string[] }
+  | { type: 'open'; resource: string }
+  | { type: 'bytes'; path: string }
+  | { type: 'spine'; id: number; request: SpineRequest }
+  /** Text in the font on screen. */
+  | { type: 'text'; id: number; request: TextRequest }
+  /** All texts of the scene in one font. */
+  | { type: 'texts'; id: number; font: string; items: SceneText[] }
+  /** The shaders of a material, as JSON. */
+  | { type: 'program'; id: number; material: string }
+  | ({ type: 'particles' } & ParticleRequest);
+
+/** Poses to calculate with the Spine plugin of the project. */
+export interface SpineRequest {
+  /** Path of the skeleton. */
+  json: string;
+  /** Names of the images it uses. */
+  names: string[];
+  skin: string;
+  /** The skeleton with marks for its bones. */
+  marks?: boolean;
+  animation: string;
+  fps: number;
+  frames: number;
+}
+
+export interface MergeView {
+  side: Side;
+  /** Where this version comes from. */
+  label: string;
+  conflicts: Conflict[];
+  choices: Record<string, Side>;
+  at?: string;
+  /** The object of the current conflict in this view. */
+  key?: string;
+  /** This view moves to it, and the other one follows. */
+  lead?: boolean;
+}
+
+export type ToWebview =
+  | { type: 'init'; mode: 'scene' | 'atlas' | 'spine' | 'tiles' | 'settings' | 'form'; ext: string; embeddable: string[]; readonly?: boolean }
+  | { type: 'scene'; nodes: SceneNode[]; gui?: GuiInfo; particles?: ParticleInfo }
+  | { type: 'atlas'; atlas: Atlas }
+  | { type: 'spineScene'; scene: SpineScene }
+  | { type: 'tiles'; tiles: Tiles }
+  /** Collision outlines of a tile source, once Defold has worked them out. */
+  | { type: 'hulls'; hulls: number[][]; problem?: string }
+  | { type: 'settings'; form: SettingsForm }
+  /** A line above a form; empty to take it away. */
+  | { type: 'busy'; text: string }
+  /** For a material, and for a font with its own material and the characters it has. */
+  | { type: 'material'; material: MaterialPreview; characters?: string }
+  /** This editor shows one side of a comparison; null when the other side is gone. */
+  | { type: 'compare'; changes: Record<string, Change> | null }
+  | { type: 'peer'; view?: View; selection?: string[] }
+  | { type: 'merge'; merge: MergeView }
+  | { type: 'properties'; sections: Section[] }
+  /** The file cannot be parsed; the last good state stays on screen. */
+  | { type: 'broken'; message: string | null; title?: string; conflict?: boolean }
+  | { type: 'error'; message: string }
+  /** Select nodes by id once the next scene arrives. */
+  | { type: 'reveal'; ids: string[]; under?: Path; paths?: Path[] }
+  | { type: 'picked'; id: number; value: string | null }
+  /** Referenced images or models changed on disk. */
+  | { type: 'forget' }
+  /** Files on disk come as a URI to fetch, those inside archives as data. */
+  | { type: 'bytes'; path: string; uri?: string; data?: Uint8Array }
+  | { type: 'spine' | 'particles' | 'text' | 'texts' | 'program' | 'pack'; id: number; data?: Uint8Array; error?: string };

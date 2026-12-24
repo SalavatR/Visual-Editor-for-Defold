@@ -1,0 +1,49 @@
+# Roadmap
+
+The goal is to cover everything the Defold Editor does. Order may change.
+
+## 1. Scenes (done)
+Known gaps:
+- Materials are applied to sprites, tile maps, labels, GUI nodes, models, particles and Spine. Not to particles in a GUI, not to paged atlases, not to models with cube maps or the light buffer, and not when its constants wait for a script (all zero). The value of a constant that a script sets is not known, but values can be tried by hand. Animations of models move bones only, without blending from one to the next.
+- Objects inside nested collections: only script properties can be set from outside, as in Defold. When such an object is renamed in its own file, what other files set for it stays under the old name.
+- Collision shapes are resized with handles in the flat view only, and moved through their numbers.
+- GUI components are drawn at the design size, in the default layout. Several GUIs in a collection are drawn in the order of the Defold editor, which mixes their nodes, not of the game, which draws one after the other; `gui.set_render_order` is ignored, because scripts are not taken into account (both decided on 2026-12-24). What a clipping node cuts stays together, which Defold does not promise. Material constants of their nodes are tried out in the `.gui`.
+- Files from libraries and builtins open as plain text copies.
+
+## 2. GUI editor
+Done. Known gaps:
+- The markup of font styles is not used, and `font.runtime_generation` of Defold 1.14.0 is not read.
+- On another screen size nodes cannot be moved with the mouse. The layout is chosen by the shape of the screen only, not by its density.
+- Copied nodes do not take their layout overrides along.
+
+## 2b. Comparing versions
+Done for scenes and GUI: old on the left, new on the right, each with the files of its time, and merging object by object. Known gaps:
+- A pure change of order is not marked.
+- Merging: a renamed object counts as deleted and added. The merged result is shown only after Finish Merge. `.appmanifest` files are merged as text.
+
+## 3. Assets
+- Particle effects are done, with a time line and size handles. Not yet: every place in a scene that uses the same file plays in step, and an edit gives a new random pattern
+- Atlas editor is done, with the packed pages. `.tpatlas` (TexturePacker) opens in it, too. Not yet: a visual view of a `.tpinfo` alone, texture compression in the preview
+- Tile sources and tile maps are done
+- Done: font and material previews with Defold's own shader compiler and text layout. Not yet: the markup of font styles
+
+## 4. Project
+- Setup page (done): downloading Defold is tested with small stand-ins for a release, not yet on Windows and Linux. Downloaded versions are not removed by themselves
+- Done: `game.project` form, fetching libraries, new files and new projects from templates, checking libraries for newer versions
+- References (done): paths in `.json` files are left alone on purpose, because configs differ between projects (decided on 2026-12-24). Not yet: names of renamed images in scripts and skeletons (they are listed), and glTF buffers next to the model
+- Hot reload is done for games started here and on another device by its address. The device part is tested with engines on the same computer, not yet with a real phone. Not yet: finding devices in the network by itself, debugging on a device (left to Defold Kit)
+
+- Fields and choices come from the installed Defold (done). The pictures do not follow by themselves: what a new field looks like has to be added. The fields of Spine and TexturePacker files are written down by hand
+
+## 5. Code
+Left to Defold Kit on purpose (decided on 2026-12-23): completion, debugging and profiling are not part of this extension.
+
+## 6. Bundling, near the end
+Bundles for Android, iOS, HTML5 and desktop.
+
+## 7. Spine, near the end
+Scenes, GUI and `.spinescene` files are shown with the project's own plugin. Known gaps:
+- Two-color tint is not shown in a GUI, as in the game. `.skel` files are read from Spine 4.2 only
+- Without the project's plugin also no path constraints and physics
+- The bones of a GUI Spine node are not listed
+- Skins put together are only for looking: a Spine model holds one skin, scripts put others together
