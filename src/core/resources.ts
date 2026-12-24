@@ -1,5 +1,6 @@
 import { all, bool, Message, num, parse, scalarOf, str, sub } from './textproto';
 import { Clip, clipsOf, readGltf } from './models';
+import { plainPath } from './paths';
 import { extOf } from './schema';
 import { contents, matchRegions, regions } from './spine';
 import { loadSkeleton } from './spineMix';
@@ -61,16 +62,6 @@ export interface SpineInfo {
 }
 
 const baseName = (path: string) => path.replace(/^.*\//, '').replace(/\.[^.]*$/, '');
-
-/** One spelling for all paths to a file. Upper and lower case are the same file on most systems. */
-function plainPath(path: string): string {
-  const out: string[] = [];
-  for (const part of path.toLowerCase().split('/')) {
-    if (part === '..') out.pop();
-    else if (part && part !== '.') out.push(part);
-  }
-  return '/' + out.join('/');
-}
 
 /** Parses and caches resources for one project. */
 export class Resources {

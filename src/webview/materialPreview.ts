@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Changed } from '../core/paths';
 import type { MaterialPreview } from '../core/material';
 import { h } from './dom';
 import { applySampler, canvasOf, Program } from './program';
@@ -89,8 +90,8 @@ export class MaterialView {
     this.link();
   }
   /** Images on disk changed. */
-  forget() {
-    this.textures.clear();
+  forget(changed: Changed) {
+    for (const path of this.textures.keys()) if (changed.has(path)) this.textures.delete(path);
     this.ask();
   }
   private keep(s: MaterialState) {

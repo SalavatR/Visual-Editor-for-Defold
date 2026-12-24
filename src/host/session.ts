@@ -136,10 +136,10 @@ export class EditorSession {
     return run;
   }
 
-  /** The page has to get its content again, even if that is the same. */
-  forget() {
+  /** The page has to get its content again, even if that is the same. `paths`: the files that changed, if it is known. */
+  forget(paths?: string[]) {
     this.owed = true;
-    this.host.post({ type: 'forget' });
+    this.host.post({ type: 'forget', ...(paths && { paths }) });
   }
   /** What the page shows, unless something newer is owed to it. */
   private sent?: object;

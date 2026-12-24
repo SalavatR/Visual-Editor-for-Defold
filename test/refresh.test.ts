@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Changed } from '../src/core/paths';
 import type { ToWebview } from '../src/core/protocol';
 import { Resources } from '../src/core/resources';
 import { EditorSession } from '../src/host/session';
@@ -16,7 +17,7 @@ function open() {
   const sent: ToWebview[] = [];
   const session = new EditorSession({ getText: () => now['/main/a.go'], setText: async () => {}, post: m => void sent.push(m), pickResource: async () => undefined, pickResources: async () => [], openResource: () => {}, resourceUri: p => p }, res, '/main/a.go', 'go');
   const scenes = () => sent.splice(0).filter(m => m.type === 'scene').length;
-  return { now, res, session, scenes };
+  return { now, res, session, scenes, sent };
 }
 
 test('only files that were asked for count as used', async () => {
@@ -68,4 +69,23 @@ test('the same scene is not sent again, unless the page needs it', async () => {
   res.invalidate('/main/a.atlas');
   await session.refresh(true);
   assert.equal(scenes(), 1);
+});
+
+test('the page learns which files changed', async () => {
+  const { session, sent } = open();
+  session.forget(['/main/hero.png']);
+  session.forget();
+  assert.deepEqual(sent, [{ type: 'forget', paths: ['/main/hero.png'] }, { type: 'forget' }]);
+});
+
+test('a changed file only makes its own copies out of date', () => {
+  const one = new Changed(['/main/hero.png']);
+  for (const k of ['/main/hero.png', '/main/hero.png#nearest#flip', '/main/hero.png|false||', '/main/Hero.png', 'main/hero.png', '/main/./hero.png']) assert.ok(one.has(k), k);
+  for (const k of ['/main/hero.png2', '/main/hero.pn', '/main/other.png', '/main', '/x/main/hero.png', '']) assert.ok(!one.has(k), k);
+  assert.ok(new Changed(['/main']).has('/main/hero.png#flip'));
+  assert.ok(one.any('jpg', 'png') && !one.any('vp', 'fp'));
+  const all = new Changed();
+  assert.ok(all.has('/anything') && all.any('vp'));
+  const none = new Changed([]);
+  assert.ok(!none.has('/anything') && !none.any('png'));
 });

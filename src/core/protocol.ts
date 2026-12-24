@@ -131,8 +131,8 @@ export type ToWebview =
   /** Select nodes by id once the next scene arrives. */
   | { type: 'reveal'; ids: string[]; under?: Path; paths?: Path[] }
   | { type: 'picked'; id: number; value: string | null }
-  /** Referenced images or models changed on disk. */
-  | { type: 'forget' }
+  /** Referenced images or models changed on disk: these, or without a list maybe all. */
+  | { type: 'forget'; paths?: string[] }
   /** Files on disk come as a URI to fetch, those inside archives as data. */
   | { type: 'bytes'; path: string; uri?: string; data?: Uint8Array }
   | { type: 'spine' | 'particles' | 'text' | 'texts' | 'program' | 'pack'; id: number; data?: Uint8Array; error?: string };

@@ -1,4 +1,5 @@
 import type { Path } from '../core/edit';
+import { Changed } from '../core/paths';
 import type { SpineRequest, ToHost, ToWebview } from '../core/protocol';
 import type { SceneNode } from '../core/scene';
 import type { Section } from '../core/properties';
@@ -126,7 +127,7 @@ let onHulls: ((hulls: number[][], problem?: string) => void) | undefined;
 let onSettings: ((f: SettingsForm) => void) | undefined;
 let onMaterial: ((m: MaterialPreview, characters?: string) => void) | undefined;
 let onFocus: ((key: string | undefined, lead: boolean, layout: string | undefined) => void) | undefined;
-let onForget: (() => void) | undefined;
+let onForget: ((changed: Changed) => void) | undefined;
 
 function makeInspector(isScene: boolean, readonly: boolean) {
   return new Inspector(
@@ -160,7 +161,7 @@ function startForm(readonly: boolean, ext: string) {
     } else {
       const view = new MaterialView({ bytes, pick, remember }, { ...state.preview } as MaterialState);
       onMaterial = m => view.update(m);
-      onForget = () => view.forget();
+      onForget = changed => view.forget(changed);
       el = view.el;
     }
     const side = h('div', { class: 'preview-side' }, inspector.el);
@@ -231,7 +232,7 @@ function startAtlas(readonly: boolean) {
   onAtlas = a => view.update(a);
   onProperties = s => view.properties(s);
   onReveal = keys => view.revealNext(keys);
-  onForget = () => view.forget();
+  onForget = changed => view.forget(changed);
   onCompare = c => view.setChanges(c);
   onPeer = m => m.selection && view.follow(m.selection);
   onFocus = key => view.follow(key ? [key] : []);
@@ -245,7 +246,7 @@ function startTiles(readonly: boolean, ext: string) {
   onTiles = t => view.update(t);
   onHulls = (hulls, problem) => view.setHulls(hulls, problem);
   onProperties = s => inspector.render(s);
-  onForget = () => view.forget();
+  onForget = changed => view.forget(changed);
   onCompare = c => {
     view.setChanges(c);
     inspector.setChanges(c);
@@ -272,7 +273,7 @@ function startSpine(readonly: boolean) {
   app.replaceChildren(h('div', { class: 'scene' }, h('div', { class: 'stage' }, banner, editor.stage), makeDivider(side), side), toast);
   onSpine = s => editor.update(s);
   onProperties = s => inspector.render(s);
-  onForget = () => editor.forget();
+  onForget = changed => editor.forget(changed);
   onCompare = c => {
     editor.setChanges(c);
     inspector.setChanges(c);
@@ -396,9 +397,9 @@ function startScene(ext: string, embeddable: string[], readonly: boolean) {
     const owner = [...byKey.values()].filter(o => o.resource && o.kind !== 'component' && n.key.startsWith(o.key + '/')).sort((a, b) => b.key.length - a.key.length)[0];
     return owner ? h('button', { class: 'primary', onclick: () => post({ type: 'open', resource: owner.resource! }) }, `Open ${owner.resource!.replace(/^.*\//, '')}`) : null;
   }
-  onForget = () => {
-    viewport.forget();
-    void trials.show(materialsOf(selected()), true);
+  onForget = changed => {
+    viewport.forget(changed);
+    if (changed.any('material', 'vp', 'fp', 'glsl')) void trials.show(materialsOf(selected()), true);
   };
   onReveal = (ids, under, list) => (reveal = { ids, under: JSON.stringify(under), ...(list && { paths: list.map(p => JSON.stringify(p)) }) });
   onScene = (next, info, effect) => {
@@ -707,7 +708,7 @@ addEventListener('message', (e: MessageEvent<ToWebview>) => {
     case 'merge': return showMerge(m.merge);
     case 'properties': return onProperties?.(m.sections);
     case 'reveal': return onReveal?.(m.ids, m.under ?? [], m.paths);
-    case 'forget': return onForget?.();
+    case 'forget': return onForget?.(new Changed(m.paths));
     case 'broken':
       banner.hidden = m.message === null;
       if (m.conflict) banner.replaceChildren('This file has merge conflicts. ', h('button', { class: 'primary', onclick: () => post({ type: 'resolveConflict' }) }, 'Resolve Visually'));

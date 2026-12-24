@@ -1,3 +1,4 @@
+import type { Changed } from '../core/paths';
 import { frameAt } from '../core/atlas';
 import type { Change } from '../core/compare';
 import type { ToHost } from '../core/protocol';
@@ -377,8 +378,8 @@ export class TileView {
     if (!this.isMap) this.drawAnimations();
     this.redraw();
   }
-  forget() {
-    void this.loadSheet();
+  forget(changed: Changed) {
+    if (!this.data.sheet || changed.has(this.data.sheet.image)) void this.loadSheet();
   }
   setChanges(changes: Record<string, Change> | null) {
     this.changes = changes;

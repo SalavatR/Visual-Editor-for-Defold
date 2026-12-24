@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { Changed } from '../core/paths';
 import type { Op, Path } from '../core/edit';
 import type { Change } from '../core/compare';
 import { GuiInfo, GuiVisual, guiScenes, PaintStep, paintTogether, pivotOf, placeNode } from '../core/gui';
@@ -68,6 +69,8 @@ interface Glyphs {
   index: Map<string, number>;
 }
 interface GlyphEntry {
+  /** Absent for fonts made of an image. */
+  file?: string;
   key: string;
   now?: Glyphs;
   next: Promise<Glyphs>;
@@ -725,27 +728,43 @@ export class Viewport {
     }
     return p.then(image => ({ ...image, spread }));
   }
-  /** Drops cached files after they changed on disk. */
-  forget() {
-    for (const p of this.images.values()) p.then(i => i.texture.dispose(), () => {});
-    for (const m of this.materials.values()) m.dispose();
-    this.images.clear();
-    this.loaded.clear();
-    this.skeletons.clear();
-    this.bakes.clear();
-    this.lastSpines.clear();
-    this.materials.clear();
-    this.models.clear();
-    for (const p of this.modelParts.values()) p.dispose();
-    this.modelParts.clear();
-    for (const p of this.stillParts.values()) p.dispose();
-    this.stillParts.clear();
-    this.fonts.clear();
-    for (const { now } of this.glyphs.values()) if (now) this.trash.push(...now.textures.filter(t => t !== plain()));
-    this.glyphs.clear();
-    this.shaders.clear();
-    this.ready.clear();
-    this.unusable.clear();
+  /** Drops files after they changed on disk. The others stay: loading hundreds of images again takes a while. */
+  forget(changed: Changed) {
+    for (const [key, p] of this.images) if (changed.has(key)) {
+      this.images.delete(key);
+      this.loaded.delete(key);
+      p.then(i => {
+        i.texture.dispose();
+        // It may have arrived only now.
+        if (this.loaded.get(key)?.texture === i.texture) this.loaded.delete(key);
+      }, () => {});
+    }
+    for (const [key, m] of this.materials) if (changed.has(key)) {
+      m.dispose();
+      this.materials.delete(key);
+    }
+    for (const key of this.lastSpines.keys()) if ((JSON.parse(key) as unknown[]).slice(0, 2).some(p => typeof p === 'string' && changed.has(p))) {
+      this.lastSpines.delete(key);
+      this.skeletons.delete(key);
+      this.bakes.delete(key);
+    }
+    if (changed.any('glb', 'gltf', 'bin')) {
+      // A `.bin` belongs to some model that does not say so here.
+      for (const path of this.models.keys()) if (changed.has(path) || changed.any('bin')) this.models.delete(path);
+      for (const parts of [this.modelParts, this.stillParts]) {
+        for (const p of parts.values()) p.dispose();
+        parts.clear();
+      }
+    }
+    for (const file of this.fonts.keys()) if (changed.has(file)) this.fonts.delete(file);
+    // Fonts made of an image do not name it here, so any image may be theirs.
+    for (const [font, { file, now }] of this.glyphs) if (changed.has(font) || (file ? changed.has(file) : changed.any('fnt', 'png', 'jpg', 'jpeg', 'webp'))) {
+      if (now) this.trash.push(...now.textures.filter(t => t !== plain()));
+      this.glyphs.delete(font);
+    }
+    // Any material can include a changed piece of shader code.
+    const code = changed.any('vp', 'fp', 'glsl');
+    for (const known of [this.shaders, this.ready, this.unusable]) for (const key of [...known.keys()]) if (code || changed.has(key)) known.delete(key);
   }
   private spriteMaterial(path: string, map: THREE.Texture, additive = false, look?: Look) {
     const key = [path, additive, look?.nearest, look?.tint].join('|');
@@ -1107,7 +1126,7 @@ export class Viewport {
       if (!known && entry?.key !== key) {
         const index = new Map(names.map((n, i) => [n, i]));
         const items = [...index.keys()].map(n => JSON.parse(n) as SceneText);
-        const next: GlyphEntry = { key, now: old, next: this.cb.texts!(font, items).then(data => {
+        const next: GlyphEntry = { key, file: list[0].font.file, now: old, next: this.cb.texts!(font, items).then(data => {
           const texts = readTexts(data);
           const glyphs = { texts, textures: glyphTextures(texts), index: new Map(items.map((t, i) => [JSON.stringify(t), i])) };
           if (this.glyphs.get(font) === next) {

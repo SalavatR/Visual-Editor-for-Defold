@@ -33,7 +33,8 @@ interface Handle {
   /** Shows a stored version, which edits in the project do not change. */
   stored: boolean;
   refresh(): void;
-  forget(): void;
+  /** Without paths, everything. */
+  forget(paths?: string[]): void;
 }
 interface Project {
   source: ProjectSource;
@@ -94,7 +95,9 @@ class Projects implements vscode.Disposable {
     this.projects.set(root, project);
 
     let timer: NodeJS.Timeout | undefined;
-    let images = false;
+    /** Files that the pages keep. `everything`: libraries or settings changed, so any of them may differ. */
+    let kept: string[] = [];
+    let everything = false;
     let paths = new Set<string>();
     // Builds and branch switches touch many files at once: refresh a single time.
     const later = () => {
@@ -102,11 +105,12 @@ class Projects implements vscode.Disposable {
       timer = setTimeout(() => {
         for (const s of project.sessions) {
           if (s.stored) continue;
-          if (images) s.forget();
+          if (everything || kept.length) s.forget(everything ? undefined : kept);
           // A session already follows its own document.
           if (paths.size > 1 || !paths.has(s.path)) s.refresh();
         }
-        images = false;
+        kept = [];
+        everything = false;
         paths = new Set();
       }, 150);
     };
@@ -117,14 +121,14 @@ class Projects implements vscode.Disposable {
       if (path.startsWith('/.internal/lib/') || path === '/game.project') {
         source.librariesChanged();
         project.spine.reset();
-        images = true;
+        everything = true;
         project.resources.invalidate();
       } else if (path.startsWith('/.')) return;
       // Most files of a project have nothing to do with the open scenes. Descriptions of settings are read past the cache.
       else if (!project.resources.uses(path) && !path.endsWith('.properties')) return;
       project.resources.invalidate(path);
       paths.add(path);
-      images ||= /\.(png|jpe?g|webp|glb|gltf|bin|spinejson|skel|ttf|otf|fnt|font|material|vp|fp|glsl)$/i.test(path);
+      if (/\.(png|jpe?g|webp|glb|gltf|bin|spinejson|skel|ttf|otf|fnt|font|material|vp|fp|glsl)$/i.test(path) && !kept.includes(path)) kept.push(path);
       if (project.sessions.size) later();
     };
     const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), '**/*'));
@@ -256,7 +260,7 @@ class VisualEditor implements vscode.CustomTextEditorProvider {
       },
       resources, source.toResource(document.uri.fsPath), /\.project(\.[^/\\]*)?$/.test(document.uri.fsPath) ? 'project' : extOf(document.uri.fsPath), readonly,
     );
-    const handle: Handle = { path: source.toResource(document.uri.fsPath), uri: document.uri.toString(), panel, session, stored: version !== undefined, refresh: () => void session.refresh(true), forget: () => session.forget() };
+    const handle: Handle = { path: source.toResource(document.uri.fsPath), uri: document.uri.toString(), panel, session, stored: version !== undefined, refresh: () => void session.refresh(true), forget: paths => session.forget(paths) };
     project.sessions.add(handle);
     testHook.receive = m => session.handle(m);
     session.onScene = () => this.compare(project);

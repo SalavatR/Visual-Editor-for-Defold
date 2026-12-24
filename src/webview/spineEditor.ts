@@ -1,3 +1,4 @@
+import type { Changed } from '../core/paths';
 import type { Change } from '../core/compare';
 import type { SpineRequest, ToHost, View } from '../core/protocol';
 import type { AnimationInfo } from '../core/spine';
@@ -272,8 +273,8 @@ export class SpineEditor {
     this.clock.textContent = `${seconds(t)} / ${seconds(length)} s`;
   }
 
-  forget() {
-    this.viewport.forget();
+  forget(changed: Changed) {
+    this.viewport.forget(changed);
   }
   setChanges(changes: Record<string, Change> | null) {
     const first = !this.changes && changes;

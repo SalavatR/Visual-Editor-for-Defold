@@ -1,3 +1,4 @@
+import type { Changed } from '../core/paths';
 import { Atlas, AtlasAnimation, AtlasImage, frameAt } from '../core/atlas';
 import type { Change } from '../core/compare';
 import type { Op } from '../core/edit';
@@ -43,7 +44,8 @@ export class AtlasView {
   /** Elements stay as long as they show the same, so that images do not flicker. */
   private cells = new Map<string, { look: string; el: HTMLElement }>();
   /** Goes up when files on disk change. */
-  private version = 0;
+  /** How often images changed, by path. */
+  private versions = new Map<string, number>();
   private blobs = new Map<string, Promise<string>>();
   private cell: number;
   private sort: string;
@@ -182,12 +184,15 @@ export class AtlasView {
       return !item ? [] : 'image' in item ? [partOf(item)] : item.frames.map(partOf);
     })), scroll);
   }
-  forget() {
+  forget(changed: Changed) {
+    const stale = new Set([...[...this.items.values()].flatMap(i => ('image' in i ? [i] : i.frames)).map(i => i.image), ...this.blobs.keys(), ...this.pages.keys()].filter(p => changed.has(p)));
+    if (!stale.size) return;
     this.packed.refresh();
-    this.version++;
-    this.blobs.clear();
-    this.pages.clear();
-    this.cells.clear();
+    for (const path of stale) {
+      this.versions.set(path, (this.versions.get(path) ?? 0) + 1);
+      this.blobs.delete(path);
+      this.pages.delete(path);
+    }
     this.render();
     this.showPreview();
   }
@@ -236,7 +241,7 @@ export class AtlasView {
     };
     const mark = (key: string, base: string, error?: string) => [base, error && 'broken', this.changes?.[key]].filter(Boolean).join(' ');
     const picture = (i: AtlasImage, base: string, text: (Node | null)[]) =>
-      keep(i.key, [i.name, i.image, i.uri, i.size, i.error, i.sprite, base], () =>
+      keep(i.key, [i.name, i.image, i.uri, this.versions.get(i.image), i.size, i.error, i.sprite, base], () =>
         h('div', { class: mark(i.key, base, i.error), 'data-key': i.key, role: 'option', draggable: !this.readonly, title: [i.error, partOf(i), i.size && `${i.size[0]} × ${i.size[1]}`].filter(Boolean).join('\n') },
           h('div', { class: 'thumb' }, i.image && !isLost(i) ? this.img(i, true) : h('span', { class: 'lost' }, '?')), ...text));
 
@@ -275,12 +280,17 @@ export class AtlasView {
     if (!url) this.blobs.set(path, (url = this.cb.bytes(path).then(d => (d ? URL.createObjectURL(new Blob([d as BlobPart])) : ''))));
     return url;
   }
+  /** The browser would go on with an older picture of the same address. */
+  private current(path: string, uri: string): string {
+    const version = this.versions.get(path);
+    return version ? `${uri}${uri.includes('?') ? '&' : '?'}v=${version}` : uri;
+  }
   private page(i: { image: string; uri?: string }): Promise<HTMLImageElement> {
     let page = this.pages.get(i.image);
     if (!page) {
       const load = async () => {
         const img = new Image();
-        img.src = i.uri ? (this.version ? `${i.uri}${i.uri.includes('?') ? '&' : '?'}v=${this.version}` : i.uri) : await this.blob(i.image);
+        img.src = i.uri ? this.current(i.image, i.uri) : await this.blob(i.image);
         await img.decode();
         return img;
       };
@@ -345,7 +355,7 @@ export class AtlasView {
     const img = h('img', { alt: '', draggable: false, decoding: 'async' });
     if (i.uri) {
       if (lazy) img.loading = 'lazy';
-      img.src = this.version ? `${i.uri}${i.uri.includes('?') ? '&' : '?'}v=${this.version}` : i.uri;
+      img.src = this.current(i.image, i.uri);
     } else if (lazy) {
       img.dataset.path = i.image;
       this.lazy.observe(img);
@@ -565,7 +575,7 @@ export class AtlasView {
     const item = this.items.get(this.selection[0]);
     const animation = this.selectedAnimation();
     const single = this.selection.length === 1 && item && 'image' in item ? item : undefined;
-    const look = JSON.stringify([item, animation, this.selection.length, this.version]);
+    const look = JSON.stringify([item, animation, this.selection.length, [...this.versions]]);
     if (look === this.shownPreview) return;
     this.shownPreview = look;
     this.stop?.();
