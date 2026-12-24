@@ -118,6 +118,13 @@ function overriddenBy(m: Message): Set<string> {
 /** Where overrides for the content of a referenced file go, and which there are. */
 type Owner = Inside & { has: Set<string> };
 
+/** The first name of a picture. Atlases are long and sprites are many: ask only when it matters. */
+function nameOf(frames: Map<string, Frame>, frame: Frame): string {
+  const place = JSON.stringify([frame.rect, frame.tile]);
+  for (const [name, f] of frames) if (f.image === frame.image && JSON.stringify([f.rect, f.tile]) === place) return name;
+  return '';
+}
+
 class Builder {
   constructor(private res: Resources) {}
 
@@ -267,10 +274,8 @@ class Builder {
         const size = sub(m, 'size');
         const s9 = sub(m, 'slice9');
         const look = await this.look(material, m);
-        // The others show the picture with the name of the current one.
-        const same = [...frames].filter(([, f]) => f.image === frame.image && JSON.stringify([f.rect, f.tile]) === JSON.stringify([frame.rect, frame.tile])).map(([name]) => name);
-        // Images come before animations in the list.
-        const own = same[0];
+        // The others show the picture with the name of the current one. Images come before animations in the list.
+        const own = textures.length > 1 ? nameOf(frames, frame) : '';
         const more = await Promise.all(textures.slice(1).map(async t => {
           const f = (await this.res.frames(t.path).catch(() => undefined))?.get(own);
           return { sampler: t.sampler, ...(f && { frame: f }) };

@@ -104,6 +104,7 @@ THREE.ShaderChunk.map_fragment = `
 #endif
 `;
 
+// Flat pictures look the same from both sides, so their materials have `forceSinglePass`: three.js would draw them twice.
 export class Viewport {
   private renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
   private scene = new THREE.Scene();
@@ -165,7 +166,10 @@ export class Viewport {
   private shown = '';
   readonly = false;
   private skeletons = new Map<string, Promise<Skeleton>>();
-  private bakes = new Map<string, Promise<Bake>>();
+  /** Poses from the plugin, by skeleton and skin, then by animation. */
+  private bakes = new Map<string, Map<string, Promise<Bake>>>();
+  /** When skeletons and their poses were shown last. */
+  private lastSpines = new Map<string, number>();
   private loaded = new Map<string, Loaded>();
   private boneViews: BoneView[] = [];
   private bone?: string;
@@ -190,6 +194,7 @@ export class Viewport {
 
   constructor(private el: HTMLElement, private cb: Callbacks) {
     this.renderer.setPixelRatio(devicePixelRatio);
+    this.scene.matrixWorldAutoUpdate = false;
     this.renderer.debug.onShaderError = () => {
       const path = this.drawing;
       if (this.unusable.has(path)) return;
@@ -410,7 +415,10 @@ export class Viewport {
         this.persp.updateProjectionMatrix();
       }
       this.updateGrid();
+      // Once for all that follows: thousands of objects take a while.
+      this.scene.updateMatrixWorld();
       this.updateBoxes();
+      this.boxes.updateMatrixWorld();
       this.renderer.render(this.scene, this.camera);
       // Not earlier: the new materials take over the programs of the old ones.
       for (const t of this.trash.splice(0)) t.dispose();
@@ -456,7 +464,6 @@ export class Viewport {
     return this.grid.visible;
   }
   private updateBoxes() {
-    this.content.updateMatrixWorld();
     for (const b of this.boxes.children) (b as THREE.Box3Helper).dispose();
     this.boxes.clear();
     const line = (points: THREE.Vector3[], color: number, order = OVERLAY) => {
@@ -532,6 +539,7 @@ export class Viewport {
     }
     this.last = [nodes, gui, effect];
     this.generation++;
+    this.dropSpines();
     this.trash.push(...this.made);
     this.made.clear();
     this.moving = false;
@@ -725,6 +733,7 @@ export class Viewport {
     this.loaded.clear();
     this.skeletons.clear();
     this.bakes.clear();
+    this.lastSpines.clear();
     this.materials.clear();
     this.models.clear();
     for (const p of this.modelParts.values()) p.dispose();
@@ -742,7 +751,7 @@ export class Viewport {
     const key = [path, additive, look?.nearest, look?.tint].join('|');
     let m = this.materials.get(key);
     if (!m) {
-      m = new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
+      m = new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
       if (look?.tint) {
         const [r, g, b, a] = look.tint;
         (m as THREE.MeshBasicMaterial).color.setRGB(r, g, b, THREE.SRGBColorSpace);
@@ -1227,7 +1236,7 @@ export class Viewport {
     return m;
   }
   private guiMaterial(v: GuiVisual, map: THREE.Texture | null, depth: number) {
-    const m = new THREE.MeshBasicMaterial({ map, transparent: true, opacity: v.alpha, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+    const m = new THREE.MeshBasicMaterial({ map, transparent: true, opacity: v.alpha, depthTest: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     m.color.setRGB(...v.color, THREE.SRGBColorSpace);
     this.blend(m, v.blend);
     return this.stencil(m, depth);
@@ -1250,8 +1259,17 @@ export class Viewport {
 
   // ---- Spine
 
+  /** Every combination of skins is a skeleton with poses of its own, megabytes each. Those of the last few scenes stay, to go back and forth. */
+  private dropSpines() {
+    for (const [key, shown] of this.lastSpines) if (this.generation - shown > 2) {
+      this.lastSpines.delete(key);
+      this.skeletons.delete(key);
+      this.bakes.delete(key);
+    }
+  }
   private skeleton({ json: path, skin, marks }: SpineInfo): Promise<Skeleton> {
     const key = JSON.stringify([path, mixOf(skin).length > 1 && skin, !!marks]);
+    this.lastSpines.set(key, this.generation);
     let p = this.skeletons.get(key);
     if (!p) {
       p = this.cb.bytes(path).then(data => {
@@ -1270,18 +1288,22 @@ export class Viewport {
     let own: Shaded | undefined;
     const image = (path: string) => this.image(path, { nearest: dress?.nearest, flip: !!own });
     const generation = this.generation;
+    const dressed = JSON.stringify(['poses', info.json, info.skin, info.marks]);
+    this.lastSpines.set(dressed, generation);
+    let bakes = this.bakes.get(dressed);
+    if (!bakes) this.bakes.set(dressed, (bakes = new Map()));
     const bake = (view: SpineView, skeleton: Skeleton, all: boolean) => {
       // Long animations get fewer frames; the view blends between them.
       const fps = all ? Math.min(30, 600 / (view.duration || 1)) : 30;
       const frames = all ? Math.max(2, Math.round(view.duration * fps)) : 1;
-      const key = JSON.stringify([info.json, info.skin, info.animation, frames, info.marks]);
-      let p = this.bakes.get(key);
+      const key = JSON.stringify([info.animation, frames]);
+      let p = bakes.get(key);
       if (!p) {
         const names = regions(skeleton);
         // A skeleton without a default skin has nothing by that name.
         const skin = skeleton.skins.has(info.skin) ? info.skin : '';
         p = this.cb.spine({ json: info.json, names, skin, ...(info.marks && { marks: true }), animation: info.animation, fps, frames }).then(data => readBake(data, names));
-        this.bakes.set(key, p);
+        bakes.set(key, p);
         p.then(() => this.cb.spineProblem(undefined), e => this.cb.spineProblem((e as Error).message));
       }
       p.then(b => {
@@ -1306,7 +1328,7 @@ export class Viewport {
             look.prepare?.(m);
             return m;
           }
-          const m = new THREE.MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+          const m = new THREE.MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
           this.blend(m, blend);
           if (dark) secondColor(m);
           look.prepare?.(m);
@@ -1361,7 +1383,7 @@ export class Viewport {
             return m;
           }
         }
-        const m = new THREE.MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+        const m = new THREE.MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
         this.blend(m, blend);
         if (!look.plain && dress?.tint) {
           m.color.setRGB(dress.tint[0], dress.tint[1], dress.tint[2], THREE.SRGBColorSpace);
@@ -1516,7 +1538,7 @@ export class Viewport {
     }
     if (v.shape === 'none' || v.shape === 'icon') return;
     const mask = (depth: number, up: boolean) => {
-      const m = this.stencil(new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide }), depth);
+      const m = this.stencil(new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), depth);
       m.stencilZPass = up ? THREE.IncrementStencilOp : THREE.DecrementStencilOp;
       return m;
     };

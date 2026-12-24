@@ -120,6 +120,8 @@ class Projects implements vscode.Disposable {
         images = true;
         project.resources.invalidate();
       } else if (path.startsWith('/.')) return;
+      // Most files of a project have nothing to do with the open scenes. Descriptions of settings are read past the cache.
+      else if (!project.resources.uses(path) && !path.endsWith('.properties')) return;
       project.resources.invalidate(path);
       paths.add(path);
       images ||= /\.(png|jpe?g|webp|glb|gltf|bin|spinejson|skel|ttf|otf|fnt|font|material|vp|fp|glsl)$/i.test(path);
@@ -254,7 +256,7 @@ class VisualEditor implements vscode.CustomTextEditorProvider {
       },
       resources, source.toResource(document.uri.fsPath), /\.project(\.[^/\\]*)?$/.test(document.uri.fsPath) ? 'project' : extOf(document.uri.fsPath), readonly,
     );
-    const handle: Handle = { path: source.toResource(document.uri.fsPath), uri: document.uri.toString(), panel, session, stored: version !== undefined, refresh: () => void session.refresh(), forget: () => void webview.postMessage({ type: 'forget' }) };
+    const handle: Handle = { path: source.toResource(document.uri.fsPath), uri: document.uri.toString(), panel, session, stored: version !== undefined, refresh: () => void session.refresh(true), forget: () => session.forget() };
     project.sessions.add(handle);
     testHook.receive = m => session.handle(m);
     session.onScene = () => this.compare(project);

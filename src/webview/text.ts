@@ -66,7 +66,7 @@ export function textMesh(v: TextLook): THREE.Mesh {
   });
   const map = new THREE.CanvasTexture(c);
   map.premultiplyAlpha = true;
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide }));
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
   mesh.userData.ownMaterial = mesh.userData.ownMap = true;
   mesh.position.set((0.5 - side) * (w - pad * 2), (0.5 - vert) * (h - pad * 2), 0);
   return mesh;

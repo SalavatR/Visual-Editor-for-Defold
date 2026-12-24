@@ -26,4 +26,4 @@ export async function templates(source: ProjectSource): Promise<Template[]> {
   const rank = (t: Template) => (FIRST.includes(t.ext) ? FIRST.indexOf(t.ext) : FIRST.length);
   return [...found.values()].sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label));
 }
-export const fileFromTemplate = (t: Template, file: string) => t.text.replaceAll('{{NAME}}', file.replace(/^.*\//, '').replace(/\.[^.]*$/, ''));
+export const fileFromTemplate = (t: Template, file: string) => t.text.replaceAll('{{NAME}}', () => file.replace(/^.*\//, '').replace(/\.[^.]*$/, ''));

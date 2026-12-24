@@ -40,6 +40,8 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
   /** Files that changed after the last successful build. */
   let pending = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
+  /** Goes up with every start and stop: a build that is still going on must not start a game after that. */
+  let turn = 0;
   let busy: Promise<unknown> = Promise.resolve();
 
   const getBuilder = async (root: string): Promise<Builder | undefined> => {
@@ -131,6 +133,7 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
   };
 
   const stop = () => {
+    turn++;
     clearTimeout(timer);
     game?.watcher.dispose();
     game?.run.stop();
@@ -156,10 +159,12 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
     output.clear();
     output.show(true);
     if (start) stop();
+    const mine = turn;
     const over = layers.length ? `, ${context.label(root)}` : '';
     await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Building with Defold ${builder!.defold.version}${over}`, cancellable: true }, (_, token) =>
       queue(async () => {
-        if (token.isCancellationRequested) return;
+        const late = () => token.isCancellationRequested || (start && mine !== turn);
+        if (late()) return;
         token.onCancellationRequested(() => run.dispose());
         try {
           const begin = Date.now();
@@ -168,8 +173,9 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
           report(root, result);
           if (result.errors.length) throw new Error('The build failed. See the Problems panel and the Defold output for details.');
           output.appendLine(`Built in ${seconds(begin)}`);
-          if (!start) return;
+          if (!start || late()) return;
           const running = device ? await DeviceGame.start(device, join(root, OUTPUT), builder!.defold.version, log) : new Game(await run.engine(root, layers), root, log);
+          if (late()) return running.stop();
           // Watched only while the game runs; this also sees files saved by other programs.
           const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), '**/*'), false, false, true);
           watcher.onDidChange(u => changed(root, u));

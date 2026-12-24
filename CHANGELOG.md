@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Much less work in the background**: open scenes are no longer built again when a file changes that they do not use, such as a script, and not drawn again when nothing in them changed. Images are only loaded again when one of them did.
+- Large scenes are built up to seven times faster after a change, and moving around in them takes about half the time per frame.
+- Selecting in the outline of a scene with thousands of objects is instant.
+- **Spine**: trying out many skins no longer fills the memory. Every combination was kept with its poses, about 20 MB for a large character.
+- With several projects open, previews of one could get the answer meant for another.
+- **Build and Run** pressed twice left a game behind that could not be stopped from VS Code, and **Stop** during a build did not keep the game from starting.
+- Moving or renaming a file no longer saves unfinished changes in other files that an earlier move had touched.
+- Text typed while Defold is working on a changed setting of an app manifest is kept.
+- Helper programs that were stopped while they were starting stayed in memory until VS Code was closed.
+- An interrupted first unpacking of the engine no longer keeps games from starting.
+
 ## 0.29.3
 
 - The README has a section of its own for working with Git: comparing with the committed version and settling merge conflicts, with pictures.

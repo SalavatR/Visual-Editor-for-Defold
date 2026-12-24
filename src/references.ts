@@ -116,6 +116,8 @@ export function registerReferences(context: Context): vscode.Disposable & { resu
   /** VS Code applies the result together with the move, asks first, and undoes both at once. */
   const follow = async (e: vscode.FileWillRenameEvent): Promise<vscode.WorkspaceEdit> => {
     const edit = new vscode.WorkspaceEdit();
+    // An earlier move may have changed a file that someone is working on now.
+    for (const d of vscode.workspace.textDocuments) if (d.isDirty) touched.delete(d.uri.fsPath);
     const byRoot = new Map<string, { from: string; to: string }[]>();
     for (const { oldUri, newUri } of e.files) {
       const root = oldUri.scheme === 'file' ? findProjectRoot(oldUri.fsPath) : undefined;
@@ -158,7 +160,9 @@ export function registerReferences(context: Context): vscode.Disposable & { resu
     vscode.window.tabGroups.all.flatMap(g => g.tabs.flatMap(t => (t.input instanceof vscode.TabInputCustom && t.input.viewType.startsWith('visualEditorForDefold.') ? [{ uri: t.input.uri, viewType: t.input.viewType, column: g.viewColumn, active: t.isActive }] : [])));
   let tabs = visualTabs();
   let calm: NodeJS.Timeout | undefined;
-  let announced = false;
+  /** The move that VS Code asked about. It may be called off after that. */
+  let announced = '';
+  const nameOf = (files: readonly { oldUri: vscode.Uri; newUri: vscode.Uri }[]) => files.map(f => `${f.oldUri}\n${f.newUri}`).join('\n');
   const remember = () => {
     tabs = visualTabs();
     wasOpen = openTabs();
@@ -207,14 +211,14 @@ export function registerReferences(context: Context): vscode.Disposable & { resu
     }),
     { dispose: () => clearTimeout(calm) },
     vscode.workspace.onWillRenameFiles(e => {
-      announced = true;
+      announced = nameOf(e.files);
       remember();
       e.waitUntil(follow(e));
     }),
     vscode.workspace.onDidRenameFiles(async e => {
       // Undo and redo are not announced, and change the texts only after the files have moved.
-      if (!announced) await textsChanged();
-      announced = false;
+      if (announced !== nameOf(e.files)) await textsChanged();
+      announced = '';
       await settle(e.files);
       await restore(e.files);
       const byRoot = new Map<string, { from: string; to: string }[]>();

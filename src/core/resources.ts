@@ -62,15 +62,49 @@ export interface SpineInfo {
 
 const baseName = (path: string) => path.replace(/^.*\//, '').replace(/\.[^.]*$/, '');
 
+/** One spelling for all paths to a file. Upper and lower case are the same file on most systems. */
+function plainPath(path: string): string {
+  const out: string[] = [];
+  for (const part of path.toLowerCase().split('/')) {
+    if (part === '..') out.pop();
+    else if (part && part !== '.') out.push(part);
+  }
+  return '/' + out.join('/');
+}
+
 /** Parses and caches resources for one project. */
 export class Resources {
   private cache = new Map<string, Promise<unknown>>();
-  constructor(readonly source: ResourceSource) {}
+  /** Every path that was asked for, also in vain, and the folders above. */
+  private asked = new Set<string>();
+  readonly source: ResourceSource;
+  constructor(source: ResourceSource) {
+    this.source = {
+      readBytes: path => (this.note(path), source.readBytes(path)),
+      readText: path => (this.note(path), source.readText(path)),
+      ...(source.readHead && { readHead: (path: string, length: number) => (this.note(path), source.readHead!(path, length)) }),
+    };
+  }
+
+  /** Remembers a file that is used without being read here, such as an image the page loads by itself. */
+  note(path: string) {
+    // With its folders: deleting one is reported without the files inside.
+    for (let p = plainPath(path); p.length > 1 && !this.asked.has(p); p = p.slice(0, p.lastIndexOf('/'))) this.asked.add(p);
+  }
+  /** Whether anything shown so far can depend on this file, or on a file in this folder. */
+  uses(path: string): boolean {
+    return this.asked.has(plainPath(path));
+  }
 
   invalidate(path?: string) {
-    if (path === undefined) this.cache.clear();
-    // Derived entries (frames) depend on other files, so drop them all with the changed one.
-    else for (const k of [...this.cache.keys()]) if (k.endsWith(':' + path) || k.startsWith('frames:')) this.cache.delete(k);
+    if (path === undefined) return this.cache.clear();
+    // Derived entries (frames) depend on other files, so drop them all with the changed one. None is made from code.
+    const derived = !/\.(script|gui_script|render_script|lua)$/.test(path);
+    const same = plainPath(path);
+    for (const k of [...this.cache.keys()]) {
+      const of = plainPath(k.slice(k.indexOf(':') + 1));
+      if (of === same || of.startsWith(same + '/') || (derived && k.startsWith('frames:'))) this.cache.delete(k);
+    }
   }
 
   private memo<T>(key: string, make: () => Promise<T>): Promise<T> {

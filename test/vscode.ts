@@ -89,6 +89,20 @@ async function references(api: Api, uri: vscode.Uri, project: string) {
   assert.equal(await onDisk('names/a.atlas'), 'images {\n  image: "/names/knight.png"\n}\n');
   assert.equal(await onDisk('names/a.lua'), 'return "hero"\n');
   console.log('TEST ok: the name of an image is changed where it is played');
+
+  // A file that an earlier move has changed and that is being edited now stays unsaved when something else moves.
+  const sprite = await vscode.workspace.openTextDocument(vscode.Uri.file(join(project, 'names/a.sprite')));
+  await vscode.window.showTextDocument(sprite);
+  const typing = new vscode.WorkspaceEdit();
+  typing.insert(sprite.uri, new vscode.Position(0, 0), '# unfinished\n');
+  assert.ok(await vscode.workspace.applyEdit(typing));
+  const other = new vscode.WorkspaceEdit();
+  other.renameFile(vscode.Uri.file(join(project, 'names/a.lua')), vscode.Uri.file(join(project, 'names/b.lua')));
+  assert.ok(await vscode.workspace.applyEdit(other));
+  await new Promise(r => setTimeout(r, 2500));
+  assert.ok(sprite.isDirty, 'unfinished changes are not saved by a move');
+  await vscode.commands.executeCommand('workbench.action.files.revert');
+  console.log('TEST ok: a move leaves unfinished changes alone');
 }
 
 /** A model with a skeleton, and the editor of the skeleton itself. */

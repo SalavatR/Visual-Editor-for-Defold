@@ -13,6 +13,9 @@ export interface Launch {
   classPath: string[];
 }
 
+/** Shared by all helpers: they put their answers in one folder, also those of other projects. */
+let ids = 0;
+
 type Value = string | Uint8Array | { int: number } | { float: number };
 
 /** A Java program that answers requests with files, run with the Java that comes with Defold. */
@@ -21,7 +24,8 @@ export abstract class JavaHelper {
   private starting?: Promise<ChildProcess>;
   private waiting = new Map<string, (error?: string) => void>();
   private timer?: NodeJS.Timeout;
-  private ids = 0;
+  /** Goes up with every stop, so that a program that is still being started notices it. */
+  private stops = 0;
   /** Set once it is clear that the program cannot work here. */
   private failure?: string;
   /** The process ends when nobody asked for anything during this time. */
@@ -44,6 +48,7 @@ export abstract class JavaHelper {
     this.dispose();
   }
   dispose() {
+    this.stops++;
     clearTimeout(this.timer);
     this.child?.kill();
     this.child = this.starting = undefined;
@@ -53,11 +58,14 @@ export abstract class JavaHelper {
 
   private async start(): Promise<ChildProcess> {
     if (!this.defold) throw new Error('Defold was not found');
-    const launch = await this.prepare(this.defold);
+    const { defold, stops } = this;
+    const launch = await this.prepare(defold);
     await mkdir(this.storage, { recursive: true });
+    // Nobody would stop it any more.
+    if (this.stops !== stops) throw new Error('stopped');
     const child = spawn(
-      this.defold.java,
-      [...OPTIONS, ...launch.options, '-cp', [this.classes, ...launch.classPath, this.defold.jar].join(delimiter), launch.main, ...launch.args],
+      defold.java,
+      [...OPTIONS, ...launch.options, '-cp', [this.classes, ...launch.classPath, defold.jar].join(delimiter), launch.main, ...launch.args],
       { stdio: ['pipe', 'pipe', this.log ? 'pipe' : 'ignore'], cwd: this.storage, windowsHide: true },
     );
     let text = '';
@@ -82,12 +90,16 @@ export abstract class JavaHelper {
 
   protected async request(values: Value[]): Promise<Uint8Array> {
     if (this.failure) throw new Error(this.failure);
-    const child = await (this.starting ??= this.start()).catch(e => {
-      this.starting = undefined;
-      this.failure = (e as Error).message;
+    const starting = (this.starting ??= this.start());
+    const child = await starting.catch(e => {
+      // After a stop the next one may already be starting.
+      if (this.starting === starting) {
+        this.starting = undefined;
+        this.failure = (e as Error).message;
+      }
       throw e;
     });
-    const id = String(++this.ids);
+    const id = String(++ids);
     const out = join(this.storage, `${this.constructor.name}-${process.pid}-${id}`);
     const encode = (v: Value): Buffer => {
       const b = Buffer.alloc(4);

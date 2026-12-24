@@ -21,6 +21,10 @@ let current: { session: EditorSession; text: string; undo: string[]; project: Pr
 const particles = new ParticleRuntime(findDefold(process.env.DEFOLD), tmpdir(), join(dist, 'java'));
 const preview = new PreviewRuntime(findDefold(process.env.DEFOLD), tmpdir(), join(dist, 'java'));
 let client: ServerResponse | undefined;
+/** Bytes take their own way to the page: in VS Code they cost next to nothing, unlike in JSON. */
+const blobs = new Map<string, Uint8Array>();
+let blobCount = 0;
+const keep = (data: Uint8Array) => (blobs.set(String(++blobCount), data), String(blobCount));
 
 function openFile(file: string, text?: string) {
   const root = findProjectRoot(file);
@@ -36,7 +40,7 @@ function openFile(file: string, text?: string) {
         state.text = t;
         void state.session.refresh();
       },
-      post: m => client?.write(`data: ${JSON.stringify('data' in m && m.data ? { ...m, data: Buffer.from(m.data).toString('base64') } : m)}\n\n`),
+      post: m => client?.write(`data: ${JSON.stringify('data' in m && m.data ? { ...m, data: undefined, blob: keep(m.data) } : m)}\n\n`),
       pickResource: async exts => (await project.list(exts))[0],
       resourceUri: p => (project.toFile(p) && existsSync(project.toFile(p)!) ? '/file?path=' + encodeURIComponent(p) : undefined),
       pickResources: async (exts, except) => (await project.list(exts)).filter(p => !except.includes(p)).slice(0, 3),
@@ -58,7 +62,7 @@ const PAGE = `<!DOCTYPE html><meta charset="utf-8"><title>Harness</title><link r
 let queue = Promise.resolve();
 const events = new EventSource('/events');
 const ready = new Promise(r => events.onopen = r);
-events.onmessage = e => { const m = JSON.parse(e.data); if (m.data) m.data = Uint8Array.from(atob(m.data), c => c.charCodeAt(0)); dispatchEvent(new MessageEvent('message', { data: m })); };
+events.onmessage = async e => { const m = JSON.parse(e.data); if (m.blob) m.data = new Uint8Array(await (await fetch('/blob?id=' + m.blob)).arrayBuffer()); dispatchEvent(new MessageEvent('message', { data: m })); };
 window.acquireVsCodeApi = () => ({ getState() {}, setState() {}, postMessage(m) { queue = queue.then(() => ready).then(() => fetch('/post', { method: 'POST', body: JSON.stringify(m) })); } });
 </script><script src="/webview.js"></script>`;
 
@@ -73,6 +77,10 @@ createServer(async (req, res) => {
     for await (const c of req) body += c;
     res.end();
     await current!.session.handle(JSON.parse(body));
+  } else if (url.pathname === '/blob') {
+    const id = url.searchParams.get('id')!;
+    res.end(blobs.get(id));
+    blobs.delete(id);
   } else if (url.pathname === '/file') res.end(readFileSync(current!.project.toFile(url.searchParams.get('path')!)!));
   else if (url.pathname === '/text') res.end(current!.text);
   else if (url.pathname === '/webview.js' || url.pathname === '/webview.css') {

@@ -33,18 +33,29 @@ export class Outline {
   }
 
   update(nodes: SceneNode[], selection: string[], reveal = false) {
+    let same = nodes === this.nodes;
+    const before = this.selection;
     this.nodes = nodes;
     this.selection = new Set(selection);
-    if (reveal) {
+    if (reveal && selection.length) {
       const open = (list: SceneNode[]): boolean =>
         list.some(n => {
           const inside = open(n.children);
-          if (inside) this.expanded.set(n.key, true);
+          if (inside) {
+            same &&= this.isOpen(n);
+            this.expanded.set(n.key, true);
+          }
           return inside || this.selection.has(n.key);
         });
-      selection.forEach(() => open(nodes));
+      open(nodes);
     }
-    this.render();
+    // A click in a list of thousands only touches the rows it is about.
+    if (same) for (const key of new Set([...before, ...selection])) {
+      const row = this.rows.get(key);
+      row?.classList.toggle('selected', this.selection.has(key));
+      row?.setAttribute('aria-selected', String(this.selection.has(key)));
+    }
+    else this.render();
     if (reveal) this.list.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
   }
 
@@ -75,11 +86,15 @@ export class Outline {
     return !this.filter || `${n.id} ${n.type} ${n.resource ?? ''}`.toLowerCase().includes(this.filter) || n.children.some(c => this.matches(c));
   }
 
+  private rows = new Map<string, HTMLElement>();
   private render() {
     const rows: HTMLElement[] = [];
+    this.rows.clear();
     const add = (n: SceneNode, depth: number) => {
       if (!this.matches(n)) return;
-      rows.push(this.row(n, depth));
+      const row = this.row(n, depth);
+      rows.push(row);
+      this.rows.set(n.key, row);
       if (n.children.length && this.isOpen(n)) for (const c of n.children) add(c, depth + 1);
     };
     for (const n of this.nodes) add(n, 0);

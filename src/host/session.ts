@@ -136,9 +136,26 @@ export class EditorSession {
     return run;
   }
 
-  /** Call after the document or anything it references has changed. */
-  async refresh(): Promise<void> {
+  /** The page has to get its content again, even if that is the same. */
+  forget() {
+    this.owed = true;
+    this.host.post({ type: 'forget' });
+  }
+  /** What the page shows, unless something newer is owed to it. */
+  private sent?: object;
+  private owed = true;
+  /** For the page, drawing a large scene again is much more work than finding out that it is the same. */
+  private shows(built: object): boolean {
+    if (!this.owed && this.sent && JSON.stringify(this.sent) === JSON.stringify(built)) return true;
+    this.sent = built;
+    this.owed = false;
+    return false;
+  }
+
+  /** Call after the document or anything it references has changed. `quiet`: only another file did, so there may be nothing new. */
+  async refresh(quiet = false): Promise<void> {
     if (this.hidden) return;
+    if (!quiet) this.owed = true;
     const ticket = ++this.refreshing;
     if (this.isSettings) return this.refreshSettings(ticket);
     if (this.isManifest) return this.refreshManifest(ticket);
@@ -155,12 +172,14 @@ export class EditorSession {
       if (this.layout && !all(this.root, 'layouts').some(l => str(l.msg, 'name') === this.layout)) this.layout = '';
       const built = this.isGui ? await buildGui(this.res, this.root, this.resource, this.layout) : this.isParticles ? await fx.buildParticles(this.res, this.root, this.resource) : { nodes: await buildScene(this.res, this.root, this.ext, this.resource) };
       if (ticket !== this.refreshing) return;
+      if (this.shows(built)) return void (await this.sendProperties());
       this.nodes = built.nodes;
       this.host.post({ type: 'scene', ...built });
       this.onScene?.();
     } else if (this.isAtlas) {
       const built = await (this.isPacker ? buildTpAtlas : atlas.buildAtlas)(this.res, this.root, p => this.host.resourceUri(p));
       if (ticket !== this.refreshing) return;
+      if (this.shows(built.atlas)) return void (await this.sendProperties());
       this.sprites = built.atlas.images;
       this.nodes = built.nodes;
       this.host.post({ type: 'atlas', atlas: built.atlas });
@@ -285,8 +304,11 @@ export class EditorSession {
       send((e as Error).message);
     }
   }
-  private async editManifest(text: string, id: string, value: string) {
+  private async editManifest(text: string, id: string, value: string): Promise<void> {
     const form = await this.host.manifest!(text, { id, value });
+    // Defold takes a while. What was typed in the text meanwhile must not get lost.
+    const now = this.host.getText();
+    if (now !== text) return this.editManifest(now, id, value);
     // Lines end as they did.
     const next = text.includes('\r\n') ? form.text.replace(/\r?\n/g, '\r\n') : form.text;
     this.manifestForm = { of: next, form };
@@ -409,8 +431,10 @@ export class EditorSession {
         return this.change(ops.setScriptProperty(text, type, m.path, m.componentId, m.prop, m.value, m.instance));
       case 'addShape':
         return this.change(ops.addShape(text, type, m.path, m.shape));
-      case 'setting':
-        return this.change(setSetting(text, m.category, m.key, m.value, await this.host.settings?.meta()));
+      case 'setting': {
+        const meta = await this.host.settings?.meta();
+        return this.change(setSetting(this.host.getText(), m.category, m.key, m.value, meta));
+      }
       case 'fetchLibraries':
         await this.host.settings?.fetch();
         return this.refresh();
@@ -432,9 +456,11 @@ export class EditorSession {
   private async processGui(m: ToHost, text: string): Promise<boolean> {
     const target = (path?: Path) => (path?.[0] === 'node' ? String(path[1]) : null);
     switch (m.type) {
-      case 'edit':
-        await this.change(gui.edit(text, this.layout, await this.flat(parse(text.replace(/\r\n/g, '\n'))), m.ops));
+      case 'edit': {
+        const nodes = await this.flat(parse(text.replace(/\r\n/g, '\n')));
+        await this.change(gui.edit(this.host.getText(), this.layout, nodes, m.ops));
         return true;
+      }
       case 'rename':
         await this.insert({ text: gui.rename(text, String(m.path[1]), m.id), ids: [m.id] }, []);
         return true;
@@ -594,6 +620,7 @@ export class EditorSession {
   }
 
   private async sendBytes(path: string) {
+    this.res.note(path);
     const uri = this.host.resourceUri(path);
     this.host.post({ type: 'bytes', path, ...(uri ? { uri } : { data: await this.res.source.readBytes(path).catch(() => undefined) }) });
   }

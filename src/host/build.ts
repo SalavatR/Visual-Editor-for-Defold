@@ -1,13 +1,13 @@
 import { ChildProcess, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, constants, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { DefoldInstall } from './defold';
 import { postReload, Running } from './device';
 import { JavaHelper, Launch } from './javaHelper';
 import { ProjectSource } from './project';
-import { Zip } from './zip';
+import { unpack, Zip } from './zip';
 
 export interface BuildError {
   /** Project path, or empty when the error belongs to no file. */
@@ -35,19 +35,23 @@ const ENGINE = process.platform === 'win32' ? 'dmengine.exe' : 'dmengine';
 async function stockEngine(defold: DefoldInstall, cache: string): Promise<string> {
   const dir = join(cache, defold.sha1);
   const file = join(dir, ENGINE);
-  if (existsSync(file)) return file;
+  // It is made executable last, which marks a complete unpack.
+  if (await access(file, constants.X_OK).then(() => true, () => false)) return file;
+  // What an interrupted unpack may have left.
+  await rm(file, { force: true });
   const zip = await Zip.open(defold.jar);
   const platform = hostPlatform();
   // The copy the Defold editor runs is signed; macOS kills the unsigned one bob uses for bundling.
   const bin = `_unpack/${platform}/bin/`;
   const names = [...zip.entries.keys()].filter(n => n.startsWith(bin) && (n === bin + ENGINE || /^[^/]+\.dll$/i.test(n.slice(bin.length))));
   if (!names.includes(bin + ENGINE)) names.push(`libexec/${platform}/${ENGINE}`);
-  await mkdir(dir, { recursive: true });
-  // The engine goes last: its presence marks a complete unpack.
+  // The engine goes last: on Windows its presence is the mark.
   for (const n of names.sort((x, y) => Number(x.endsWith(ENGINE)) - Number(y.endsWith(ENGINE)))) {
-    const data = await zip.read(n);
-    if (!data) throw new Error(`Defold ${defold.version} has no engine for ${platform}`);
-    await writeFile(join(dir, basename(n)), data);
+    await unpack(join(dir, basename(n)), async () => {
+      const data = await zip.read(n);
+      if (!data) throw new Error(`Defold ${defold.version} has no engine for ${platform}`);
+      return data;
+    });
   }
   await chmod(file, 0o755);
   return file;

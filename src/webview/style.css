@@ -30,6 +30,8 @@ input[type="color"] { padding: 0 1px; width: 30px; flex: none; height: 24px; }
 .outline > input { margin: 0 8px 6px; width: auto; }
 .tree { flex: 1; overflow: auto; outline-offset: -1px; }
 .row { display: flex; align-items: center; gap: 5px; height: 22px; padding-right: 8px; white-space: nowrap; cursor: pointer; }
+/* Rows out of sight are not laid out: a scene can have thousands. */
+.tree .row { content-visibility: auto; contain-intrinsic-height: 22px; }
 .row:hover { background: var(--vscode-list-hoverBackground, #2a2d2e); }
 .row.selected { background: var(--vscode-list-inactiveSelectionBackground, #37373d); }
 .tree:focus .row.selected { background: var(--vscode-list-activeSelectionBackground, #094771); color: var(--vscode-list-activeSelectionForeground, #fff); }

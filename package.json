@@ -336,7 +336,9 @@
     "corpus:particles": "node scripts/build.mjs --test && node dist/test/particle-corpus.js",
     "corpus:atlas": "node scripts/build.mjs --test && node dist/test/atlas-corpus.js",
     "corpus:refs": "node scripts/build.mjs --test && node dist/test/refs-corpus.js",
-    "time:reload": "node scripts/build.mjs --test && node dist/test/reload-time.js"
+    "time:reload": "node scripts/build.mjs --test && node dist/test/reload-time.js",
+    "time:spine": "node scripts/build.mjs --test && node dist/test/spine-speed.js",
+    "time:scenes": "node scripts/build.mjs --test && node --expose-gc dist/test/speed.js"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",
