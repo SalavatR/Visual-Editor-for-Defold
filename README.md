@@ -22,6 +22,27 @@ Visual editors for [Defold](https://defold.com) projects inside VS Code and comp
 
 ![A collection with tile maps, particles, a Spine skeleton and a GUI](screenshots/01-scene-2d.webp)
 
+## Working with Git
+
+See what changed in a scene or a GUI as a picture instead of a text diff, and settle merge conflicts object by object.
+
+| Compare with the committed version | Merge two branches |
+| --- | --- |
+| ![Comparing a GUI with Git](screenshots/29-compare-git.webp) | ![Merging two versions of a GUI](screenshots/28-merge.webp) |
+
+**Compare Visually with Git** shows the committed version on the left and the current one on the right.
+- Added, removed and changed objects are marked, both views move together, and the arrows step through the changes.
+- The button also switches an open text comparison to the visual one.
+- The older version is shown with the images, templates and materials it had then. Files that git does not know are taken from disk.
+- Works for `.collection`, `.go`, `.gui`, `.atlas`, `.tpatlas`, `.tilemap`, `.tilesource` and `.particlefx`. Forms, such as a material or a tile source, mark the changed fields in the same way.
+
+**Merge Visually** shows your branch on the left and the incoming change on the right.
+- Start it with the button in the editor title, the menu of the file under Merge Changes, or **Resolve Visually** in a file with conflict marks.
+- Choose a side for every object in conflict, then press **Finish Merge**: other changes of both sides are kept.
+- The result can be undone, and it is up to you to save and stage it.
+- If one side deleted the whole file, decide that in Source Control.
+- Works for `.collection`, `.go`, `.gui`, `.atlas`, `.tpatlas`, `.particlefx`, `.spinescene`, `.tilemap`, `.tilesource`, `game.project` and all files with a form except `.appmanifest`.
+
 ## What works
 
 **Scene editor** for `.collection` and `.go`
@@ -61,14 +82,6 @@ Visual editors for [Defold](https://defold.com) projects inside VS Code and comp
 | GUI editor | The same GUI on another screen |
 | --- | --- |
 | ![GUI editor](screenshots/05-gui.webp) | ![The same GUI on another screen](screenshots/06-gui-screens.webp) |
-
-**Visual comparison** of `.collection`, `.go`, `.gui`, `.atlas`, `.tpatlas`, `.tilemap`, `.tilesource` and `.particlefx`: press **Compare Visually with Git** to see the committed version on the left and the current one on the right. Added, removed and changed objects are marked, both views move together, and the arrows step through the changes. The button also switches an open text comparison to the visual one. The older version is shown with the images, templates and materials it had then. Files that git does not know are taken from disk. Forms, such as a material or a tile source, mark the changed fields in the same way.
-
-![Comparing a GUI with Git](screenshots/29-compare-git.webp)
-
-**Merge Visually** settles merge conflicts in `.collection`, `.go`, `.gui`, `.atlas`, `.tpatlas`, `.particlefx`, `.spinescene`, `.tilemap`, `.tilesource`, `game.project` and all files with a form except `.appmanifest`. Use the button in the editor title, the menu of the file under Merge Changes, or **Resolve Visually** in a file with conflict marks. Your branch is on the left, the incoming change on the right. Choose a side for every object in conflict, then press **Finish Merge**: other changes of both sides are kept. The result can be undone, and it is up to you to save and stage it. If one side deleted the whole file, decide that in Source Control.
-
-![Merging two versions of a GUI](screenshots/28-merge.webp)
 
 **New projects** from Defold's own templates, tutorials and samples: run **Defold: New Defold Project…** or use the button in an empty Explorer.
 
