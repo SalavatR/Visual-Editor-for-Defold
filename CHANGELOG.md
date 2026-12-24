@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.29.2
+
+- The README starts with how to set the extension up, and says which systems it was tested on: only macOS so far.
+- From this version on, every version is a release on GitHub with its `.vsix` file to install.
+
 ## 0.29.1
 
 - Comparisons and merges open in the whole width of the editor instead of splitting the window.
