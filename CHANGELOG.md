@@ -4,6 +4,7 @@
 
 - **Much less work in the background**: open scenes are no longer built again when a file changes that they do not use, such as a script, and not drawn again when nothing in them changed.
 - When an image, font, model or shader changes, only that file is loaded again, not all the others of the scene as well.
+- **Hot reload** finds out what an image is used in without reading the whole project each time.
 - Large scenes are built up to seven times faster after a change, and moving around in them takes about half the time per frame.
 - Selecting in the outline of a scene with thousands of objects is instant.
 - **Spine**: trying out many skins no longer fills the memory. Every combination was kept with its poses, about 20 MB for a large character.

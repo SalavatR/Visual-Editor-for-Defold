@@ -5,7 +5,7 @@ import { Builder, BuildResult, Game, OUTPUT } from './host/build';
 import { DeviceGame, parseAddress, Running } from './host/device';
 import type { DefoldInstall } from './host/defold';
 import type { ProjectSource } from './host/project';
-import { affected } from './host/references';
+import { affected, References } from './host/references';
 import { dependenciesOf } from './core/settings';
 
 export interface Context {
@@ -36,7 +36,7 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
   const reloads: string[][] = [];
   const log = (s: string) => output.append(s);
   let builder: { defold: DefoldInstall; run: Builder } | undefined;
-  let game: { root: string; layers: string[]; run: Running; watcher: vscode.Disposable } | undefined;
+  let game: { root: string; layers: string[]; run: Running; watcher: vscode.Disposable; references: References } | undefined;
   /** Files that changed after the last successful build. */
   let pending = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
@@ -91,7 +91,7 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
     const name = files.length === 1 ? files[0].replace(/^.*\//, '') : `${files.length} files`;
     show(`$(sync~spin) ${name}`, 'Loading the changes into the game');
     try {
-      const inputs = await affected(context.source(current.root), files);
+      const inputs = await affected(context.source(current.root), files, current.references);
       if (!inputs.length) return idle();
       const run = await getBuilder(current.root);
       const result = await run!.rebuild(current.root, inputs, current.layers);
@@ -123,6 +123,7 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
 
   const changed = (root: string, uri: vscode.Uri) => {
     const path = context.source(root).toResource(uri.fsPath);
+    game?.references.drop(path);
     if (/^\/build\/|\/\./.test(path)) return;
     if (NATIVE.test(path) || game?.layers.includes(path) || path === '/game.builds') return show('$(debug-restart) Defold', `${path} takes effect after the game is started again.`);
     pending.add(path);
@@ -180,7 +181,11 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
           const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(root), '**/*'), false, false, true);
           watcher.onDidChange(u => changed(root, u));
           watcher.onDidCreate(u => changed(root, u));
-          game = { root, layers, run: running, watcher };
+          const references = new References(context.source(root));
+          // Searches also see text that is not saved yet.
+          const typed = (d: vscode.TextDocument) => d.uri.scheme === 'file' && references.drop(context.source(root).toResource(d.uri.fsPath));
+          const watchers = vscode.Disposable.from(watcher, vscode.workspace.onDidChangeTextDocument(e => e.contentChanges.length && typed(e.document)), vscode.workspace.onDidCloseTextDocument(typed));
+          game = { root, layers, run: running, watcher: watchers, references };
           void vscode.commands.executeCommand('setContext', 'visualEditorForDefold.running', true);
           idle();
           void running.ended.then(() => game?.run === running && stop());

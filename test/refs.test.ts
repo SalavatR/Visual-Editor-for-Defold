@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { broken, moved, Move, retarget, scan } from '../src/core/refs';
-import { affected, findBroken, findOldNames, findReferences, lineIndex, planMoves, RefSource } from '../src/host/references';
+import { affected, findBroken, findOldNames, findReferences, lineIndex, planMoves, References, RefSource } from '../src/host/references';
 import { ProjectSource } from '../src/host/project';
 
 const memory = (files: Record<string, string>): RefSource => ({ own: async () => Object.keys(files), list: async () => Object.keys(files), readText: async p => files[p], readBytes: async () => undefined });
@@ -163,4 +163,27 @@ test('a renamed image takes its name along into sprites, nodes and particles', a
   for (const f of await planMoves(memory(next), [{ from: move[0].to, to: move[0].from }])) next[f.path] = f.edits.reduceRight((s, e) => s.slice(0, e.start) + e.text + s.slice(e.end), f.text);
   assert.equal(next['/deep.collection'], files['/deep.collection']);
   assert.equal(next['/u.gui'], files['/u.gui']);
+});
+
+test('remembered references are read again only where something changed', async () => {
+  const files: Record<string, string> = { '/a/x.atlas': 'images {\n  image: "/a/x.png"\n}\n', '/b/y.atlas': 'images {\n  image: "/a/y.png"\n}\n', '/a/x.png': '' };
+  let reads: string[] = [];
+  let during: (() => void) | undefined;
+  const refs = new References({ ...memory(files), readText: async p => { const text = files[p]; reads.push(p); during?.(); return text; } });
+  assert.deepEqual(await refs.users('/a/x.png'), ['/a/x.atlas']);
+  assert.deepEqual(await refs.users('/a'), ['/a/x.atlas', '/b/y.atlas']);
+  assert.equal(reads.length, 2);
+  // A change, also under another spelling, a new file, and one that is gone.
+  files['/b/y.atlas'] = files['/a/x.atlas'];
+  refs.drop('/B/y.atlas');
+  files['/c.atlas'] = files['/a/x.atlas'];
+  delete files['/a/x.atlas'];
+  reads = [];
+  assert.deepEqual(await refs.users('/a/x.png'), ['/b/y.atlas', '/c.atlas']);
+  assert.deepEqual(reads.sort(), ['/b/y.atlas', '/c.atlas']);
+  // What changes while it is read is read once more the next time.
+  refs.drop('/b');
+  during = () => { during = undefined; files['/b/y.atlas'] = ''; refs.drop('/b/y.atlas'); };
+  await refs.users('/a/x.png');
+  assert.deepEqual(await refs.users('/a/x.png'), ['/c.atlas']);
 });

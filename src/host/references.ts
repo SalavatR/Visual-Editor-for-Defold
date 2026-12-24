@@ -30,8 +30,8 @@ export interface Watch {
 }
 
 /** Reads the project on request; nothing is kept in memory or watched in between. */
-async function each<T>(source: RefSource, visit: (path: string, text: string) => T | undefined | Promise<T | undefined>, watch: Watch = {}): Promise<T[]> {
-  const files = (await source.own()).filter(canRefer);
+async function each<T>(source: RefSource, visit: (path: string, text: string) => T | undefined | Promise<T | undefined>, watch: Watch = {}, wanted: (path: string) => boolean = () => true): Promise<T[]> {
+  const files = (await source.own()).filter(p => canRefer(p) && wanted(p));
   const out: (T | undefined)[] = [];
   let next = 0;
   const worker = async () => {
@@ -137,6 +137,52 @@ export function lineIndex(text: string): (offset: number) => [number, number] {
   };
 }
 
+/** Remembers what every file names, for many searches in a row. Someone has to tell which files change. */
+export class References {
+  private targets = new Map<string, string[]>();
+  /** Every name once, as a copy: a piece of a text would keep the whole text in memory. */
+  private names = new Map<string, string>();
+  private own(name: string): string {
+    let copy = this.names.get(name);
+    if (copy === undefined) this.names.set((copy = Buffer.from(name, 'utf16le').toString('utf16le')), copy);
+    return copy;
+  }
+  /** What changed while files were being read. */
+  private meanwhile: string[] = [];
+  private reading: Promise<unknown> = Promise.resolve();
+  constructor(private source: RefSource) {}
+
+  /** A file, or a folder with everything in it, is to be read again. */
+  drop(path: string) {
+    this.meanwhile.push(path);
+    for (const file of this.targets.keys()) if (isIn(file, path)) this.targets.delete(file);
+  }
+  /** The files that name this one, or anything in this folder. */
+  users(path: string): Promise<string[]> {
+    const next = this.reading.then(() => this.find(path));
+    this.reading = next.catch(() => {});
+    return next;
+  }
+  private async find(path: string): Promise<string[]> {
+    this.meanwhile = [];
+    const now = new Map(this.targets);
+    await each(this.source, (file, text) => {
+      const names = [...new Set(scan(file, text).map(r => this.own(r.target)))];
+      now.set(file, names);
+      if (!this.meanwhile.some(p => isIn(file, p))) this.targets.set(file, names);
+      return undefined;
+    }, {}, file => !now.has(file));
+    const out: string[] = [];
+    for (const file of await this.source.own()) if (now.get(file)?.some(t => t === path || t.startsWith(path + '/'))) out.push(file);
+    return out;
+  }
+}
+/** Upper and lower case are the same file on most systems. */
+const isIn = (file: string, path: string) => {
+  const [f, p] = [file.toLowerCase(), path.toLowerCase()];
+  return f === p || f.startsWith(p + '/');
+};
+
 /** Types whose content goes into the files of the same type that use them. */
 const MERGED = /\.(collection|gui)$/;
 /** Types that Bob builds on their own. */
@@ -144,14 +190,14 @@ const BUILT = /\.(collection|gui|go|script|gui_script|render_script|lua|atlas|ti
 const PACKED = /\.(atlas|tilesource|tpatlas|font)$/;
 
 /** The files to build again after others have changed, such as the atlas of an image. */
-export async function affected(source: RefSource, changed: string[]): Promise<string[]> {
+export async function affected(source: RefSource, changed: string[], references = new References(source)): Promise<string[]> {
   const out = new Set<string>();
   const seen = new Set(changed);
   const queue = [...changed];
   for (let path = queue.pop(); path !== undefined; path = queue.pop()) {
     if (BUILT.test(path)) out.add(path);
     if (BUILT.test(path) && !MERGED.test(path)) continue;
-    const users = (await findReferences(source, path)).map(f => f.path).filter(p => !MERGED.test(path) || p.endsWith(path.slice(path.lastIndexOf('.'))));
+    const users = (await references.users(path)).filter(p => !MERGED.test(path) || p.endsWith(path.slice(path.lastIndexOf('.'))));
     // An image that is used without an atlas is a texture of its own.
     if (/\.(png|jpe?g|webp)$/i.test(path) && users.some(u => !PACKED.test(u))) out.add(path);
     for (const u of users) if (!seen.has(u) && u !== '/game.project') seen.add(u), queue.push(u);
