@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.3
+
+- The README has a section of its own for working with Git: comparing with the committed version and settling merge conflicts, with pictures.
+
 ## 0.29.2
 
 - The README starts with how to set the extension up, and says which systems it was tested on: only macOS so far.
