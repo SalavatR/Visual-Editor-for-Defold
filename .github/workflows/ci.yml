@@ -5,6 +5,8 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+  # release.yml runs the same checks and takes the package from here.
+  workflow_call:
 
 permissions:
   contents: read
