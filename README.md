@@ -2,6 +2,22 @@
 
 *Unofficial, not affiliated with the Defold Foundation.*
 
+## Getting started
+
+**Supported systems:** so far tested only on macOS. There is code for Windows and Linux, but nobody has tried it there yet, so expect problems.
+
+1. Install the extension from its `.vsix` file: run **Extensions: Install from VSIX…** in the Command Palette. To make that file from the source, run `npm install` and `npm run package`.
+2. Open a folder that contains `game.project`. The first time, **Defold: Setup** opens. You get back to it with that command, or by clicking the Defold version in the status bar.
+3. Choose the Defold for this project. All installed versions are listed. If there is none, **Download Latest…** gets the official release from GitHub (about 270 to 290 MB, only after you agree), checks it, and keeps it in the storage of this extension.
+4. If the setup page says that libraries are missing, press **Fetch Libraries**.
+5. Tick **Open the files of this project in the visual editors**, or press **Open Visual Editor** in the title of an editor.
+
+![Setup page](screenshots/23-setup.webp)
+
+Without Defold you can edit scenes, GUI and atlases, compare, merge and find references. Building, particles, exact texts and Spine poses, previews of fonts and materials, builtin resources and descriptions of settings come from it, and it brings the Java that they need.
+
+## About
+
 Visual editors for [Defold](https://defold.com) projects inside VS Code and compatible editors. The goal is to make the separate Defold Editor unnecessary. This is an early version: `ROADMAP.md` lists what is missing.
 
 ![A collection with tile maps, particles, a Spine skeleton and a GUI](screenshots/01-scene-2d.webp)
@@ -155,15 +171,7 @@ The project is read when you ask, nothing is indexed in the background.
 
 Files are edited in place: only the values you change are rewritten, so diffs stay small. Undo, save and source control work as for any text file, and both the text and the visual editor can be open at once.
 
-## Getting started
-
-1. Open a folder that contains `game.project`. The first time, **Defold: Setup** opens. You get back to it with that command, or by clicking the Defold version in the status bar.
-2. Choose the Defold for this project. All installed versions are listed. If there is none, **Download Latest…** gets the official release from GitHub (about 270 to 290 MB, only after you agree), checks it, and keeps it in the storage of this extension.
-3. Tick **Open the files of this project in the visual editors**, or press **Open Visual Editor** in the title of an editor.
-
-![Setup page](screenshots/23-setup.webp)
-
-Without Defold you can edit scenes, GUI and atlases, compare, merge and find references. Building, particles, exact texts and Spine poses, previews of fonts and materials, builtin resources and descriptions of settings come from it, and it brings the Java that they need.
+## Working in the editors
 
 | Key | Action |
 | --- | --- |
