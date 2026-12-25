@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import type { Changed } from '../core/paths';
+import { Changed } from '../core/paths';
 import type { Op, Path } from '../core/edit';
 import type { Change } from '../core/compare';
 import { GuiInfo, GuiVisual, guiScenes, PaintStep, paintTogether, pivotOf, placeNode } from '../core/gui';
@@ -107,6 +107,13 @@ THREE.ShaderChunk.map_fragment = `
 #endif
 `;
 
+/** Once the graphics card has the picture, the page does not need its own copy: that would be the same memory again. */
+function pictureOf(bitmap: ImageBitmap): THREE.Texture {
+  const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
+  texture.onUpdate = () => bitmap.close();
+  return texture;
+}
+
 // Flat pictures look the same from both sides, so their materials have `forceSinglePass`: three.js would draw them twice.
 export class Viewport {
   private renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
@@ -207,6 +214,11 @@ export class Viewport {
       setTimeout(() => this.again());
     };
     el.append(this.renderer.domElement);
+    // The graphics card has lost all pictures, and the page has none to give it again.
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.forget(new Changed());
+      this.again();
+    });
     // Light and shadow need something to fall on: the canvas is opaque, in the color of the page.
     const paper = () => {
       const color = getComputedStyle(document.body).backgroundColor;
@@ -681,7 +693,7 @@ export class Viewport {
       p = this.cb.bytes(path).then(async data => {
         if (!data) throw new Error(`Image not found: ${path}`);
         const bitmap = await createImageBitmap(new Blob([data as BlobPart]), { premultiplyAlpha: 'premultiply', ...(flip && { imageOrientation: 'flipY' }) });
-        const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
+        const texture = pictureOf(bitmap);
         texture.flipY = false;
         if (nearest) texture.magFilter = THREE.NearestFilter;
         if (repeats) [texture.wrapS, texture.wrapT] = wrap.map(w => (/MIRRORED/.test(w) ? THREE.MirroredRepeatWrapping : /REPEAT/.test(w) ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping));
@@ -716,7 +728,7 @@ export class Viewport {
           for (const [sx, sw, dx, dw] of cut(r.x, r.w, to.x)) for (const [sy, sh, dy, dh] of cut(r.y, r.h, to.y)) c.drawImage(sheet, sx, sy, sw, sh, dx, dy, dw, dh);
         }
         sheet.close();
-        const texture = new THREE.Texture((await createImageBitmap(canvas, { premultiplyAlpha: 'premultiply', ...(how.flip && { imageOrientation: 'flipY' }) })) as unknown as HTMLImageElement);
+        const texture = pictureOf(await createImageBitmap(canvas, { premultiplyAlpha: 'premultiply', ...(how.flip && { imageOrientation: 'flipY' }) }));
         texture.flipY = false;
         if (how.nearest) texture.magFilter = THREE.NearestFilter;
         texture.needsUpdate = true;
