@@ -24,6 +24,7 @@ test('only files that were asked for count as used', async () => {
   const { res, session } = open();
   await session.refresh();
   for (const p of ['/main/a.script', '/main/a.atlas', '/main/A.atlas', '/main']) assert.ok(res.uses(p), p);
+  assert.deepEqual(['/main', '/Main', '/main/a.atlas', '/mai'].map(p => res.holds(p)), [true, true, false, false]);
   for (const p of ['/main/b.lua', '/main/hero.png', '/mai', '/other']) assert.ok(!res.uses(p), p);
   // The page loads images by itself.
   await session.handle({ type: 'bytes', path: '/main/hero.png' });

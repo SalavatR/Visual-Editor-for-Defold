@@ -139,6 +139,8 @@ class Projects implements vscode.Disposable {
       } else if (path.startsWith('/.')) return;
       // Most files of a project have nothing to do with the open scenes. Descriptions of settings are read past the cache.
       else if (!project.resources.uses(path) && !path.endsWith('.properties')) return;
+      // A folder came or went, which is reported without its files: images, shaders, or anything else.
+      if (listing && project.resources.holds(path)) everything = true;
       project.resources.invalidate(path);
       paths.add(path);
       if (/\.(png|jpe?g|webp|glb|gltf|bin|spinejson|skel|ttf|otf|fnt|font|material|vp|fp|glsl)$/i.test(path) && !kept.includes(path)) kept.push(path);

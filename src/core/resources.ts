@@ -87,6 +87,13 @@ export class Resources {
     return this.asked.has(plainPath(path));
   }
 
+  /** Whether this is a folder with something that is used. */
+  holds(path: string): boolean {
+    const start = plainPath(path) + '/';
+    for (const p of this.asked) if (p.startsWith(start)) return true;
+    return false;
+  }
+
   /** Gives back all memory, once nothing is shown any more. */
   release() {
     this.cache.clear();

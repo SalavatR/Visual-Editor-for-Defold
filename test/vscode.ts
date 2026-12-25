@@ -627,10 +627,40 @@ async function models(api: Api, project: string) {
   }
 }
 
+/** A folder that goes away or comes back is reported without its files. */
+async function folders(api: Api, project: string) {
+  const at = (path: string) => vscode.Uri.file(join(project, path));
+  await vscode.workspace.fs.createDirectory(at('art.v2'));
+  await vscode.workspace.fs.copy(at('main/hero.png'), at('art.v2/hero.png'));
+  await vscode.workspace.fs.writeFile(at('art.gui'), Buffer.from('textures {\n  name: "hero"\n  texture: "/art.v2/hero.png"\n}\nnodes {\n  type: TYPE_BOX\n  id: "a"\n  texture: "hero"\n  size {\n    x: 64.0\n    y: 64.0\n  }\n}\nmaterial: "/builtins/materials/gui.material"\n'));
+  await new Promise(r => setTimeout(r, 1000));
+  api.sent.length = 0;
+  await vscode.commands.executeCommand('visualEditorForDefold.openVisual', at('art.gui'));
+  const image = (there: boolean) => api.sent.some(m => m.type === 'bytes' && m.path === '/art.v2/hero.png' && !!(m.uri || m.data) === there);
+  await until('the image', () => image(true));
+  await new Promise(r => setTimeout(r, 1000));
+  api.sent.length = 0;
+  await vscode.workspace.fs.rename(at('art.v2'), at('gone'));
+  await until('the image is gone with its folder', () => image(false));
+  api.sent.length = 0;
+  await vscode.workspace.fs.rename(at('gone'), at('art.v2'));
+  await until('the image is back with its folder', () => image(true));
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  for (const f of ['art.v2', 'art.gui']) await vscode.workspace.fs.delete(at(f), { recursive: true });
+  console.log('TEST ok: images in a folder that is removed and put back');
+}
+
 /** Runs the real game and changes a file from the visual editor. */
 async function hotReload(api: Api, uri: vscode.Uri, project: string) {
-  await vscode.commands.executeCommand('visualEditorForDefold.run');
   const script = vscode.Uri.file(join(project, 'main/hero.script'));
+  const at = (path: string) => vscode.Uri.file(join(project, path));
+  // Earlier checks have put more into the atlas.
+  const full = await vscode.workspace.fs.readFile(at('main/main.atlas'));
+  const atlas = 'images {\n  image: "/main/hero.png"\n}\n';
+  await vscode.workspace.fs.writeFile(at('main/main.atlas'), Buffer.from(atlas));
+  // The game writes down the width of the picture it holds. The engine only calls what was there from the start.
+  await vscode.workspace.fs.writeFile(script, Buffer.concat([await vscode.workspace.fs.readFile(script), Buffer.from('function update(self)\n  local f = io.open("build/seen.txt", "w")\n  f:write(resource.get_atlas(go.get("#sprite", "image")).geometries[1].width)\n  f:close()\nend\n')]));
+  await vscode.commands.executeCommand('visualEditorForDefold.run');
   const doc = await vscode.workspace.openTextDocument(script);
   const change = async (text: string) => {
     const e = new vscode.WorkspaceEdit();
@@ -649,6 +679,27 @@ async function hotReload(api: Api, uri: vscode.Uri, project: string) {
   await until('the mistake is in the Problems panel', () => vscode.languages.getDiagnostics(script).length === 1);
   await change(original);
   await until('the mistake is gone', () => vscode.languages.getDiagnostics(script).length === 0);
+  // Images. The game itself tells the size of the picture that it holds.
+  const seen = () => (existsSync(join(project, 'build/seen.txt')) ? readFileSync(join(project, 'build/seen.txt'), 'utf8') : '');
+  const [hero, other] = await Promise.all(['main/hero.png', 'spare/other.png'].map(async f => vscode.workspace.fs.readFile(at(f))));
+  await until('the game shows the first picture', () => seen() === '64').catch(e => { throw new Error(`${e.message}, but "${seen()}"`); });
+  const picture = async (what: string, path: string, data: Uint8Array | string, width: string) => {
+    begin = Date.now();
+    await vscode.workspace.fs.writeFile(at(path), Buffer.from(data));
+    await until(what, () => seen() === width);
+    console.log('TEST', what, 'after', Date.now() - begin, 'ms');
+  };
+  await picture('the game shows a changed image', 'main/hero.png', other, '48');
+  await picture('and the next change', 'main/hero.png', hero, '64');
+  // What the atlas names is remembered; it has to be read again once it changes.
+  await vscode.workspace.fs.writeFile(at('spare/hero.png'), other);
+  await picture('the atlas takes another image', 'main/main.atlas', atlas.replace('/main/hero.png', '/spare/hero.png'), '48');
+  await picture('a change of that image', 'spare/hero.png', hero, '64');
+  await picture('the old image does not matter any more, the new one does', 'spare/hero.png', other, '48');
+  await picture('the atlas is as before', 'main/main.atlas', atlas, '64');
+  await vscode.workspace.fs.delete(at('spare/hero.png'));
+  await vscode.workspace.fs.writeFile(at('main/main.atlas'), full);
+  console.log('TEST ok: changed images reach the running game');
   // Saved from the visual editor, like any other file.
   await vscode.commands.executeCommand('visualEditorForDefold.openVisual', uri);
   await until('the scene', () => api.sent.some(m => m.type === 'scene'));
@@ -846,6 +897,7 @@ export async function run() {
   if (process.env.PART === 'preview') return previews(api, process.env.FIXTURE!);
   if (process.env.PART === 'project') return projectFiles(api, process.env.FIXTURE!);
   if (process.env.PART === 'spine') return spines(api, process.env.FIXTURE!);
+  if (process.env.PART === 'folders') return folders(api, process.env.FIXTURE!);
   if (process.env.PART === 'reload') return hotReload(api, uri, process.env.FIXTURE!);
   if (process.env.PART === 'setup') return setup(api, process.env.FIXTURE!);
   if (process.env.PART === 'merge') return merging(api, process.env.FIXTURE!);
@@ -1115,6 +1167,7 @@ export async function run() {
   console.log('TEST ok: particle editor, playing and stopping');
 
   if (process.env.PART !== 'editors') await references(api, uri, project);
+  await folders(api, project);
   if (process.env.PART !== 'editors') await hotReload(api, uri, project);
   if (process.env.PART !== 'editors') await projectFiles(api, project);
   if (process.env.PART !== 'editors') await previews(api, project);
