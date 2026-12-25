@@ -6,6 +6,7 @@
 - When an image, font, model or shader changes, only that file is loaded again, not all the others of the scene as well.
 - **Hot reload** finds out what an image is used in without reading the whole project each time.
 - Removing or restoring a whole folder of images is shown in the open editors.
+- Collections with many hundreds of sprites move and zoom faster: neighbors with the same image are drawn together.
 - Scenes with large images take much less memory, about 300 MB for an atlas of 8192 × 8192: the page no longer keeps a second copy of what the graphics card has.
 - A minute after the last visual editor is closed, the memory for its project is given back.
 - Large scenes are built up to seven times faster after a change, and moving around in them takes about half the time per frame.

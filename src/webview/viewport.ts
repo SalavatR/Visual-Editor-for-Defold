@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BATCHED, Batches, inOrder } from './batch';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -91,6 +92,8 @@ const linePoints = (points: number[][]) => new THREE.BufferGeometry().setFromPoi
 const isCone = (v: { shape: string }) => /cone$/.test(v.shape);
 /** Everything above this is drawn over the content. */
 const OVERLAY = 1e6;
+/** With fewer sprites, drawing them together saves nothing that could be noticed. */
+const MANY = 500;
 const inGui = (o: THREE.Object3D | null): boolean => !!o && ((o.userData.node as SceneNode | undefined)?.visual?.kind === 'gui' || inGui(o.parent));
 /** Not the shapes that only cut others, and not what is fully transparent. */
 const canSee = (o: THREE.Object3D) => [(o as THREE.Mesh).material].flat().every(m => !m || (m.colorWrite && m.opacity > 0.01));
@@ -127,6 +130,9 @@ export class Viewport {
   private grid = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthTest: false, depthWrite: false }));
   private gridKey = '';
   private boxes = new THREE.Group();
+  private batches = new Batches();
+  /** How many sprites the scene has. */
+  private flat = 0;
   private groups = new Map<string, THREE.Group>();
   private images = new Map<string, Promise<Loaded>>();
   private models = new Map<string, Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] }>>();
@@ -205,6 +211,7 @@ export class Viewport {
   constructor(private el: HTMLElement, private cb: Callbacks) {
     this.renderer.setPixelRatio(devicePixelRatio);
     this.scene.matrixWorldAutoUpdate = false;
+    this.renderer.setTransparentSort(inOrder);
     this.renderer.debug.onShaderError = () => {
       const path = this.drawing;
       if (this.unusable.has(path)) return;
@@ -233,7 +240,7 @@ export class Viewport {
     this.grid.frustumCulled = false;
     const sun = new THREE.DirectionalLight(0xffffff, 2);
     sun.position.set(0.4, 1, 0.8);
-    this.scene.add(this.grid, this.content, this.boxes, new THREE.AmbientLight(0xffffff, 1.6), sun);
+    this.scene.add(this.grid, this.content, this.batches.group, this.boxes, new THREE.AmbientLight(0xffffff, 1.6), sun);
     this.ortho.position.set(0, 0, 100000);
     this.ortho.zoom = 1;
 
@@ -244,7 +251,7 @@ export class Viewport {
     this.orbit.minZoom = 0.002;
     this.orbit.maxZoom = 200;
     this.orbit.addEventListener('change', () => {
-      this.render();
+      this.render(false);
       const view = JSON.stringify(this.getView());
       if (view !== this.shown) {
         this.shown = view;
@@ -417,7 +424,10 @@ export class Viewport {
 
   // ---- drawing -----------------------------------------------------------
 
-  private render() {
+  /** Whether the next frame may show more than another view of the same. */
+  private changed = true;
+  private render(changed = true) {
+    this.changed ||= changed;
     if (this.frameQueued) return;
     this.frameQueued = true;
     requestAnimationFrame(() => {
@@ -434,6 +444,9 @@ export class Viewport {
       this.scene.updateMatrixWorld();
       this.updateBoxes();
       this.boxes.updateMatrixWorld();
+      // In 3D the order changes with every turn of the camera, and the nodes of a GUI have a place of their own each.
+      this.batches.update(this.content, this.is3d || this.gui || this.flat < MANY ? undefined : this.camera, this.changed);
+      this.changed = false;
       this.renderer.render(this.scene, this.camera);
       // Not earlier: the new materials take over the programs of the old ones.
       for (const t of this.trash.splice(0)) t.dispose();
@@ -554,6 +567,7 @@ export class Viewport {
     }
     this.last = [nodes, gui, effect];
     this.generation++;
+    this.flat = 0;
     this.dropSpines();
     this.trash.push(...this.made);
     this.made.clear();
@@ -797,7 +811,10 @@ export class Viewport {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(index);
-    return new THREE.Mesh(geo, material);
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.userData.flat = true;
+    this.flat++;
+    return mesh;
   }
 
   /** Uses a value when it arrives, unless the scene was rebuilt in the meantime. */
@@ -1888,6 +1905,7 @@ export class Viewport {
     if (this.gui) return this.pickGui(e);
     const r = this.renderer.domElement.getBoundingClientRect();
     const ray = new THREE.Raycaster();
+    ray.layers.enable(BATCHED);
     ray.params.Points!.threshold = 11 * this.worldPerPixel();
     ray.params.Line!.threshold = 4 * this.worldPerPixel();
     ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), this.camera);
