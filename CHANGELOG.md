@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.30.0
 
 - **Much less work in the background**: open scenes are no longer built again when a file changes that they do not use, such as a script, and not drawn again when nothing in them changed.
 - When an image, font, model or shader changes, only that file is loaded again, not all the others of the scene as well.
