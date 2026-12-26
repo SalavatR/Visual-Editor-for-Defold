@@ -1,6 +1,6 @@
 # Roadmap
 
-The goal is to cover everything the Defold Editor does. Order may change.
+What is still missing for everyday work on Defold projects in VS Code. Order may change.
 
 ## 1. Scenes (done)
 Known gaps:

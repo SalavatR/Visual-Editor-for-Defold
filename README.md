@@ -1,6 +1,8 @@
 # Visual Editor for Defold
 
-*Unofficial, not affiliated with the Defold Foundation.*
+Visual editors for [Defold](https://defold.com) projects, for people who like to work in VS Code and compatible editors.
+
+*A community project, not affiliated with the Defold Foundation.*
 
 ## Getting started
 
@@ -18,7 +20,11 @@ Without Defold you can edit scenes, GUI and atlases, compare, merge and find ref
 
 ## About
 
-Visual editors for [Defold](https://defold.com) projects inside VS Code and compatible editors. The goal is to make the separate Defold Editor unnecessary. This is an early version: `ROADMAP.md` lists what is missing.
+This extension is a companion to the official Defold editor. It works on the same project files, so you can use both side by side and switch whenever you like. If you are new to Defold, start with the official editor: it is complete, and the manuals are written for it.
+
+This is an early version, and [ROADMAP.md](ROADMAP.md) lists what is missing. If something looks different here than in the Defold editor, trust the Defold editor.
+
+Much of what you see here is the work of the Defold team: builds, particles, text layout, project templates and descriptions of settings all come from Defold. Thank you for making it and for sharing its source.
 
 ![A collection with tile maps, particles, a Spine skeleton and a GUI](screenshots/01-scene-2d.webp)
 
