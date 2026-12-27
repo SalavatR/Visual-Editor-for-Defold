@@ -268,13 +268,16 @@ project.revision = ${REVISION:-dev}
 npm install
 npm test                # format layer and scene operations
 npm run check           # types
+npm run verify          # types, tests and the package: run it before a push
+npm run test:defold     # settings, libraries, templates and app manifests with the installed Defold
 npm run test:vscode     # inside the installed VS Code, with a throwaway profile (Node 20.10+); set MEASURE=<scene file> to also report idle CPU
 npm run harness -- path/to/file.collection    # the editor in a browser, on an in-memory copy
 npm run corpus -- path/to/project             # read-only check of the format layer on a real project
 npm run corpus:gui -- path/to/project         # the same for loading and editing .gui files
 npm run corpus:spine -- path/to/project       # poses every animation of every Spine skeleton
 npm run compare:spine -- path/to/project      # own Spine calculation against the project's plugin
-npm run build:java                            # after changing a file in java/; needs a JDK
+npm run build:java                            # after changing a file in java/; needs JDK 25, as CI has
+npm run check:java                            # whether resources/java is what java/ gives
 npm run package                               # makes the .vsix file; needs Node 22
 ```
 
@@ -282,7 +285,14 @@ npm run package                               # makes the .vsix file; needs Node
 
 ### Releasing
 
-Rename **Unreleased** in `CHANGELOG.md` to the new version, set the same version in `package.json` with `npm version --no-git-tag-version <version>`, commit, and push a tag such as `v1.2.3`. `.github/workflows/release.yml` then tests it, makes the GitHub release and publishes the same `.vsix` file to both registries. It needs, once:
+On `master`, with everything committed:
+
+```
+npm version minor       # or patch, or a version such as 1.2.3
+git push --follow-tags
+```
+
+The first command runs `npm run verify`, gives the changes under **Unreleased** in `CHANGELOG.md` the new version, and makes the commit and the tag. The second one starts the release: `.github/workflows/release.yml` tests it, makes the GitHub release and publishes the same `.vsix` file to both registries. It needs, once:
 
 - **Visual Studio Marketplace**: the publisher `SalavatR` with a Trusted Publishing policy for this repository and the workflow `release.yml`, without an environment. There is no token to store.
 - **Open VSX**: the namespace `SalavatR`, and an access token in the repository secret `OVSX_PAT`.
