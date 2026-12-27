@@ -874,6 +874,7 @@ async function setup(api: Api, project: string) {
   await until('the page', () => page.state?.defolds.length > 0);
   assert.equal(page.state.defolds.filter((d: any) => d.used).length, 1);
   assert.equal(page.state.visual, false);
+  assert.equal(page.state.kit, false);
   console.log('TEST shot setup');
   await new Promise(r => setTimeout(r, 3500));
 

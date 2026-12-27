@@ -15,6 +15,7 @@ Visual editors for [Defold](https://defold.com) projects, for people who like to
 3. Choose the Defold for this project. All installed versions are listed. If there is none, **Download Latest…** gets the official release from GitHub (about 270 to 290 MB, only after you agree), checks it, and keeps it in the storage of this extension.
 4. If the setup page says that libraries are missing, press **Fetch Libraries**.
 5. Tick **Open the files of this project in the visual editors**, or press **Open Visual Editor** in the title of an editor.
+6. For code completion and debugging, install [Defold Kit](https://marketplace.visualstudio.com/items?itemName=astronachos.defold) by astronachos. It is offered once, and the setup page has a button for it. The visual editors work without it.
 
 ![Setup page](screenshots/23-setup.webp)
 

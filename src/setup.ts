@@ -36,14 +36,19 @@ export interface SetupState {
   libraries: { total: number; missing: number };
   spine: 'none' | 'ready' | 'missing';
   visual: boolean;
+  /** Defold Kit is installed and enabled. */
+  kit: boolean;
   busy?: string;
 }
-type Message = { type: 'use'; dir: string } | { type: 'visual'; on: boolean } | { type: 'layers'; list: string[] } | { type: 'set'; name: string } | { type: 'addLayers' | 'saveSet' | 'editSets' | 'importSets' | 'copyBob' | 'ready' | 'browse' | 'download' | 'fetch' | 'page' };
+type Message = { type: 'use'; dir: string } | { type: 'visual'; on: boolean } | { type: 'layers'; list: string[] } | { type: 'set'; name: string } | { type: 'addLayers' | 'saveSet' | 'editSets' | 'importSets' | 'copyBob' | 'ready' | 'browse' | 'download' | 'fetch' | 'page' | 'kit' | 'showKit' };
 
 const CHOICES = 'defoldOf';
 const FOUND = 'defoldFolders';
 const LAYERS = 'buildSettings';
 const SEEN = 'setupSeen';
+/** Completion, debugging and profiling are left to this extension. */
+const KIT = 'astronachos.defold';
+const KIT_OFFERED = 'defoldKitOffered';
 /** Settings that are written in a set become a file for Bob. */
 const WRITTEN = '/build/defold-studio-settings/';
 type Store = { now: string[]; recent: string[][]; set?: string };
@@ -85,6 +90,7 @@ export class Setup implements vscode.Disposable {
         const root = await this.c.projectRoot();
         if (root) await this.pickLayers(root);
       }),
+      vscode.extensions.onDidChange(() => void this.refresh()),
       vscode.window.tabGroups.onDidChangeTabs(() => void this.status()),
       vscode.workspace.onDidChangeConfiguration(e => {
         if (e.affectsConfiguration('visualEditorForDefold.editorPath')) this.c.changed();
@@ -278,12 +284,31 @@ export class Setup implements vscode.Disposable {
 
   // ---- the page
 
-  /** Shows the version in the status bar, and the page to those who are here for the first time. */
+  /** Shows the version in the status bar, and the page and the offer of Defold Kit to those who have not seen them. */
   async start() {
     await this.status();
     const { extensionMode, globalState } = this.c.extension;
-    if (extensionMode === vscode.ExtensionMode.Test || globalState.get(SEEN) || !this.item.text) return;
-    await this.open();
+    if (extensionMode === vscode.ExtensionMode.Test || !this.item.text) return;
+    if (!globalState.get(SEEN)) await this.open();
+    await this.offerKit();
+  }
+  /** Asks once, whatever the answer is. The setup page keeps the offer. */
+  private async offerKit() {
+    const { globalState } = this.c.extension;
+    if (this.hasKit() || globalState.get(KIT_OFFERED)) return;
+    await globalState.update(KIT_OFFERED, true);
+    const answer = await vscode.window.showInformationMessage('Install the extension Defold Kit too? It sets up code completion and debugging, which Visual Editor for Defold does not have.', 'Install', 'Show Extension');
+    if (answer) await this.openKit(answer === 'Install');
+  }
+  private hasKit() {
+    return !!vscode.extensions.getExtension(KIT);
+  }
+  private async openKit(install: boolean) {
+    try {
+      await vscode.commands.executeCommand(install ? 'workbench.extensions.installExtension' : 'extension.open', KIT);
+    } catch (e) {
+      void vscode.window.showErrorMessage(`Defold Kit: ${(e as Error).message}`);
+    }
   }
   async status() {
     const root = this.c.activeRoot() ?? this.root ?? (this.root = await this.onlyRoot());
@@ -345,6 +370,7 @@ export class Setup implements vscode.Disposable {
       libraries: { total: urls.length, missing },
       spine: plugin ? 'ready' : urls.some(u => /spine/i.test(u)) ? 'missing' : 'none',
       visual: this.isVisual(root),
+      kit: this.hasKit(),
       ...(this.busy && { busy: this.busy }),
     };
     void this.panel?.webview.postMessage(this.state);
@@ -368,6 +394,7 @@ export class Setup implements vscode.Disposable {
       else if (m.type === 'visual') await this.setVisual(root, m.on);
       else if (m.type === 'fetch') await this.c.fetch(root);
       else if (m.type === 'page') await vscode.env.openExternal(vscode.Uri.parse('https://defold.com/download/'));
+      else if (m.type === 'kit' || m.type === 'showKit') await this.openKit(m.type === 'kit');
       else if (m.type === 'browse') await this.browse(root);
       else if (m.type === 'download') await this.download(root);
     } catch (e) {
@@ -514,6 +541,9 @@ function client() {
       ] : []),
       h('h2', {}, 'Opening files'),
       h('label', {}, h('input', { type: 'checkbox', id: 'visual', checked: s.visual, onchange: (e: Event) => api.postMessage({ type: 'visual', on: (e.target as HTMLInputElement).checked }) }), h('span', {}, 'Open the files of this project in the visual editors', h('small', {}, 'Stored in your own VS Code settings, not in the project. The button Open as Text in the title of the editor shows the source.'))),
+      h('h2', {}, 'Code and debugging'),
+      h('p', {}, s.kit ? 'Defold Kit is installed. It sets up code completion and debugging.' : 'For code completion and debugging, the extension Defold Kit by astronachos is recommended. Everything on this page works without it.'),
+      h('div', {}, s.kit ? null : button('Install Defold Kit', { type: 'kit' }), button('Show Extension', { type: 'showKit' })),
       h('h2', {}, 'What works'),
       h('ul', {},
         row(true, 'Editing scenes, GUI, atlases and other files, comparing, merging, references'),

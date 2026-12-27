@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Defold Kit is recommended** for code completion and debugging, which this extension leaves to it. It is offered once, and **Defold: Setup** has a button to install it. Nothing is installed without your click.
 - **Texture compression in the atlas preview**: **Compression**, next to the packed pages, shows what a profile of a `.texture_profiles` file does to the texture and how much memory it takes. Choose the file, the profile, the platform and the format. It is worked out only when you ask for it.
 - **Spine nodes saved with a newer Spine extension** (seen with 4.10) are drawn in the GUI editor and can be edited. They showed as icons, because their scene, animation and skin are kept in another place of the file. Values are written where the file keeps them.
 - **Bones of Spine nodes** with **Spine create bones** are listed in the outline of a GUI. Select one to see where it is and what it is called in scripts.
