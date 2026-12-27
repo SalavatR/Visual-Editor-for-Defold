@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.30.2
 
 - **Texts turned into 0** on systems set to Turkish or Azerbaijani: forms showed 0 for names and other texts, and renaming an object wrote `id: 0` into the file. The list of fields that was kept with this mistake is made again by itself. An `id: 0` that is already in a file has to be corrected by hand.
 - When VS Code gives the page no WebGL, scenes say so instead of staying empty, and the outline and the properties still work.
