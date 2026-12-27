@@ -75,6 +75,55 @@
       ]
     },
     {
+      "comment": "What a script prints as an error or a warning: print(\"ERROR: text\").",
+      "begin": "^(DEBUG)(:)(SCRIPT)(:)(?= ERROR:)",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.log.debug"
+        },
+        "2": {
+          "name": "comment.log.punctuation"
+        },
+        "3": {
+          "name": "support.type.log.domain"
+        },
+        "4": {
+          "name": "comment.log.punctuation"
+        }
+      },
+      "contentName": "invalid.log.error token.error-token",
+      "patterns": [
+        {
+          "include": "#place"
+        }
+      ]
+    },
+    {
+      "begin": "^(DEBUG)(:)(SCRIPT)(:)(?= WARNING:)",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.log.debug"
+        },
+        "2": {
+          "name": "comment.log.punctuation"
+        },
+        "3": {
+          "name": "support.type.log.domain"
+        },
+        "4": {
+          "name": "comment.log.punctuation"
+        }
+      },
+      "contentName": "entity.name.function.log.warning entity.name.log.warning token.warn-token",
+      "patterns": [
+        {
+          "include": "#place"
+        }
+      ]
+    },
+    {
       "begin": "^(DEBUG)(:)([^\\s:]+)(:)",
       "end": "$",
       "beginCaptures": {

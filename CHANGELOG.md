@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `print("WARNING: text")` and `print("ERROR: text")` stand out in the Defold output like the warnings and errors of the engine, so a script can report a problem and go on.
+
 ## 0.31.0
 
 - **The Defold output has colors made for it**: errors and warnings stand out as whole lines, and stack traces, places in scripts, `pprint` tables, hashes, URLs and vectors are easy to tell apart. The colors come from your theme.
