@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import type { Changed } from '../core/paths';
 import type { MaterialPreview } from '../core/material';
 import { h } from './dom';
+import { parse, str } from '../core/textproto';
+import { CUBE_SIDES } from '../core/scene';
+import { lightValues, LightSlot, setLights } from '../core/lights';
 import { applySampler, canvasOf, Program } from './program';
 
 export type Shape = 'quad' | 'floor' | 'cube' | 'sphere';
@@ -27,6 +30,15 @@ interface Mesh {
 const TIMED = /(^|_)time$/i;
 /** Textures the engine fills itself. */
 const BONES = /pose_matrix|bone/i;
+
+/** The lights of a scene without any, as in Defold's editor. */
+const lights = lightValues();
+setLights(lights, []);
+function lightOf(name: string): number[] | undefined {
+  if (/(^|\.)light_info$/.test(name)) return lights.info;
+  const m = /lights\[(\d+)\]\.(position|color|direction_range|params)$/.exec(name);
+  return m ? lights.slots[Number(m[1])]?.[m[2] as keyof LightSlot] : undefined;
+}
 
 /** A shape drawn with the shaders and constants of a `.material`. */
 export class MaterialView {
@@ -123,21 +135,22 @@ export class MaterialView {
     if (this.play.hidden && this.playing) this.toggle();
     if (p) {
       const known = new Set(m.constants.map(c => c.name));
-      const lost = p.uniforms.filter(u => !known.has(u.name)).map(u => u.name);
-      const unsupported = gl ? p.samplers.filter(s => s.type !== gl.SAMPLER_2D).map(s => s.name) : [];
+      const lost = p.uniforms.filter(u => !known.has(u.name) && !lightOf(u.full)).map(u => u.name);
+      const unsupported = gl ? p.samplers.filter(s => s.type !== gl.SAMPLER_2D && s.type !== gl.SAMPLER_CUBE).map(s => s.name) : [];
       this.notes.textContent = [
         lost.length && `The shaders use ${lost.join(', ')}, which this material does not set, so it is 0.`,
-        unsupported.length && `Left empty here, because it is not a plain image: ${unsupported.join(', ')}.`,
+        unsupported.length && `Left empty here, because it is neither an image nor a cubemap: ${unsupported.join(', ')}.`,
       ].filter(Boolean).join('\n');
       this.showValues();
       this.images.replaceChildren(...this.names().map(name => {
         const path = this.state.images?.[name];
+        const cube = p.samplers.some(s => s.name === name && s.type === gl!.SAMPLER_CUBE);
         return h('div', { class: 'sampler' }, h('span', {}, name),
           h('button', { title: 'Choose an image for the preview. The material does not change.', onclick: async () => {
-            const image = await this.host.pick(['png', 'jpg', 'jpeg']);
+            const image = await this.host.pick(cube ? ['cubemap'] : ['png', 'jpg', 'jpeg']);
             if (image) this.keep({ images: { ...this.state.images, [name]: image } }), this.link();
-          } }, path?.replace(/^.*\//, '') ?? 'Test image'),
-          path ? h('button', { title: 'Back to the test image', 'aria-label': `Test image for ${name}`, onclick: () => {
+          } }, path?.replace(/^.*\//, '') ?? (cube ? 'Test sky' : 'Test image')),
+          path ? h('button', { title: 'Back to the test image', 'aria-label': `Test picture for ${name}`, onclick: () => {
             const images = { ...this.state.images };
             delete images[name];
             this.keep({ images });
@@ -149,7 +162,7 @@ export class MaterialView {
   }
   private showValues() {
     const { gl, program: p, material: m } = this;
-    const list = p!.uniforms.filter(u => u.size === 1 && [gl!.FLOAT, gl!.FLOAT_VEC2, gl!.FLOAT_VEC3, gl!.FLOAT_VEC4].includes(u.type as never) && /^USER/.test(m!.constants.find(c => c.name === u.name)?.type ?? 'USER'));
+    const list = p!.uniforms.filter(u => u.size === 1 && !lightOf(u.full) && [gl!.FLOAT, gl!.FLOAT_VEC2, gl!.FLOAT_VEC3, gl!.FLOAT_VEC4].includes(u.type as never) && /^USER/.test(m!.constants.find(c => c.name === u.name)?.type ?? 'USER'));
     this.trials.hidden = !list.length;
     // Typing here must not be interrupted by an update of the file.
     if (this.values.contains(document.activeElement)) return;
@@ -181,7 +194,7 @@ export class MaterialView {
   private names() {
     const gl = this.gl!;
     const pages = this.material!.pages > 0;
-    return [...new Set(this.program!.samplers.filter(s => s.type === gl.SAMPLER_2D && !BONES.test(s.name)).map(s => (pages ? s.name.replace(/_\d+$/, '') : s.name)))];
+    return [...new Set(this.program!.samplers.filter(s => (s.type === gl.SAMPLER_2D || s.type === gl.SAMPLER_CUBE) && !BONES.test(s.name)).map(s => (pages ? s.name.replace(/_\d+$/, '') : s.name)))];
   }
   private toggle() {
     this.playing = !this.playing;
@@ -269,6 +282,38 @@ export class MaterialView {
     return t;
   }
 
+  private cube(name: string): WebGLTexture {
+    const path = this.state.images?.[name] ?? '';
+    const key = path || '#sky';
+    const known = this.textures.get(key);
+    if (known) return known.texture;
+    const gl = this.gl!;
+    const texture = gl.createTexture()!;
+    this.textures.set(key, { texture, aspect: 0 });
+    const upload = (images: TexImageSource[]) => {
+      gl.bindTexture(gl.TEXTURE_CUBE_MAP, texture);
+      images.forEach((image, i) => gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image));
+      for (const [what, how] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_CUBE_MAP, what, how);
+    };
+    upload(testSky());
+    if (path) void (async () => {
+      const file = await this.host.bytes(path);
+      if (!file) throw new Error(`File not found: ${path}`);
+      const root = parse(new TextDecoder().decode(file));
+      upload(await Promise.all(CUBE_SIDES.map(async side => {
+        const image = str(root, side);
+        const data = image && (await this.host.bytes(image));
+        if (!data) throw new Error(`${path}: no image for "${side}"`);
+        return createImageBitmap(new Blob([data as BlobPart]), { premultiplyAlpha: 'premultiply' });
+      })));
+      this.ask();
+    })().catch(e => {
+      this.problems.textContent = (e as Error).message;
+      this.problems.hidden = false;
+    });
+    return texture;
+  }
+
   private draw() {
     const { gl, program: p, canvas, material: m } = this;
     if (!gl || !m) return;
@@ -286,6 +331,7 @@ export class MaterialView {
     p.samplers.forEach((s, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.uniform1i(s.at, unit);
+      if (s.type === gl.SAMPLER_CUBE) return void gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.cube(s.name));
       if (s.type !== gl.SAMPLER_2D) return void gl.bindTexture(gl.TEXTURE_2D, null);
       const t = this.texture(s.name);
       aspect ||= t.aspect;
@@ -317,6 +363,11 @@ export class MaterialView {
       PROJECTION_INVERSE: inverse(projection), VIEWPROJ_INVERSE: inverse(viewProjection), WORLDVIEW_INVERSE: inverse(worldView), WORLDVIEWPROJ_INVERSE: inverse(all), TEXTURE: new THREE.Matrix4(),
     };
     for (const u of p.uniforms) {
+      const light = lightOf(u.full);
+      if (light) {
+        p.set(u, light);
+        continue;
+      }
       const file = m.constants.find(c => c.name === u.name);
       const tried = this.state.values?.[u.name];
       const c = tried && (!file || /^USER/.test(file.type)) ? { name: u.name, type: 'USER', value: tried } : file;
@@ -353,6 +404,18 @@ export class MaterialView {
   }
 }
 
+/** Light above, dark below. */
+const testSky = () => CUBE_SIDES.map(side => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d')!;
+  const fill = x.createLinearGradient(0, 0, 0, 64);
+  const colors = side === 'top' ? ['#5aa9e6', '#5aa9e6'] : side === 'bottom' ? ['#3b5746', '#3b5746'] : ['#5aa9e6', '#f7e8b5', '#7c8f6a', '#3b5746'];
+  colors.forEach((color, i) => fill.addColorStop(colors.length === 4 ? [0, 0.49, 0.51, 1][i] : i, color));
+  x.fillStyle = fill;
+  x.fillRect(0, 0, 64, 64);
+  return c;
+});
 let drawn: HTMLCanvasElement | undefined;
 /** Has colors, soft edges and a clear top, so that most effects show. */
 function testImage(): HTMLCanvasElement {

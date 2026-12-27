@@ -20,7 +20,7 @@ export interface Move {
 
 const LUA = new Set(['lua', 'script', 'gui_script', 'render_script', 'editor_script']);
 const SHADERS = new Set(['vp', 'fp', 'cp', 'glsl']);
-const OTHERS = 'tilegrid tpatlas tpinfo spinemodel spinescene rivemodel rivescene mesh buffer render render_target compute appmanifest texture_profiles display_profiles gamepads label sprite sound camera factory collectionfactory collectionproxy collisionobject model';
+const OTHERS = 'tilegrid tpatlas tpinfo spinemodel spinescene rivemodel rivescene mesh buffer render render_target compute appmanifest texture_profiles display_profiles gamepads label sprite sound camera factory collectionfactory collectionproxy collisionobject model ambient_light directional_light point_light spot_light';
 const READ = new Set([...Object.keys(ROOT_TYPES), ...LUA, ...SHADERS, ...OTHERS.split(' ')]);
 const ASSETS = 'png jpg jpeg webp ogg wav opus ttf otf fnt glb gltf dae bin json spinejson skel riv animationset skeleton';
 const KNOWN = new Set([...READ, ...ASSETS.split(' ')]);

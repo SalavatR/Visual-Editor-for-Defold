@@ -17,30 +17,44 @@ export type FieldView = {
   /** Its name when two versions are compared. */
   mark?: string;
   help?: string;
+  color?: boolean;
+  /** Several objects are selected, and they differ here. For vectors: in which numbers. */
+  mixed?: boolean | boolean[];
 } & (
-  | { kind: 'number' | 'int'; value: number; def: number }
+  | { kind: 'number' | 'int'; value: number; def: number; each?: number[] }
   | { kind: 'bool'; value: boolean; def: boolean }
   | { kind: 'string' | 'text'; value: string; def: string; suggestions?: string[] }
   | { kind: 'resource'; value: string; def: string; exts: string[] }
   | { kind: 'enum'; value: string; def: string; options: [string, string][] }
-  | { kind: 'vector'; components: string[]; value: number[]; def: number[]; color?: boolean; axes?: string }
-  | { kind: 'rotation'; value: number[] }
+  | { kind: 'vector'; components: string[]; value: number[]; def: number[]; axes?: string; each?: number[][] }
+  | { kind: 'rotation'; value: number[]; each?: number[][] }
   | { kind: 'message'; section: Section }
   | { kind: 'list'; items: Value[]; item: 'number' | 'int' | 'string' | 'resource' | 'enum'; exts?: string[]; options?: [string, string][] }
   | { kind: 'messages'; items: Section[] }
   /** Not in the format of the Defold in use. */
   | { kind: 'unknown'; value: string }
   /** A value over time. `spread` is missing where the format has none. */
-  | { kind: 'curve'; list: string; key: string; points: CurvePoint[]; spread?: number }
+  | { kind: 'curve'; list: string; key: string; points: CurvePoint[]; spread?: number; mixedSpread?: boolean; each?: { points: CurvePoint[]; spread?: number }[] }
 );
+/** What a sound component plays. */
+export interface SoundInfo {
+  path: string;
+  gain: number;
+  pan: number;
+  speed: number;
+  loop: boolean;
+}
 export interface Section {
   title: string;
   path: Path;
+  /** The other selected objects: what is changed here applies to them as well. */
+  also?: Path[];
   fields: FieldView[];
   mark?: string;
+  sound?: SoundInfo;
   /** Fingerprint of what the form does not show, such as the cells of a tile map. */
   rest?: string;
-  script?: { props: (ScriptProperty & { override?: string })[]; componentId?: string; instance?: string };
+  script?: { props: (ScriptProperty & { override?: string; mixed?: boolean; each?: string[] })[]; componentId?: string; instance?: string };
 }
 
 const VECTORS: Record<string, string[]> = {
@@ -168,6 +182,11 @@ function curves(msg: Message, list: string, keys: string, spread: boolean): Fiel
   });
 }
 
+function soundOf(m: Message): { sound?: SoundInfo } {
+  const path = str(m, 'sound');
+  return path ? { sound: { path, gain: num(m, 'gain', 1), pan: num(m, 'pan'), speed: num(m, 'speed', 1), loop: num(m, 'looping') > 0 } } : {};
+}
+
 const overrides = (m: Message | undefined) => new Map(all(m, 'properties').map(p => [str(p.msg, 'id'), str(p.msg, 'value')]));
 const withOverrides = (props: ScriptProperty[], over: Map<string, string>) => props.map(p => ({ ...p, override: over.get(p.id) }));
 
@@ -200,6 +219,8 @@ export async function describe(res: Resources, root: Message, rootType: string, 
     out[0].fields = out[0].fields.filter(f => far || kind.endsWith('DRAG') || f.name !== 'use_direction');
     out[0].fields.push(...curves(msg, 'properties', 'dmParticleDDF.ModifierKey', true).filter(f => far || f.name !== 'MODIFIER_KEY_MAX_DISTANCE').map(f => (f.name === 'MODIFIER_KEY_MAX_DISTANCE' ? { ...f, spread: undefined } : f)));
   }
+  if (type === 'dmSoundDDF.SoundDesc') Object.assign(out[0], soundOf(msg));
+  if (type === 'dmGameObjectDDF.ComponentDesc' && extOf(str(msg, 'component')) === 'sound') Object.assign(out[0], soundOf(await res.message(str(msg, 'component')).catch(() => parse(''))));
   if (type === 'Spine.SpineModelDesc') await spine(msg, out[0]);
   if (type === 'dmModelDDF.ModelDesc') await model(msg, out[0]);
   if (type === 'dmGameObjectDDF.EmbeddedComponentDesc') {
@@ -210,6 +231,7 @@ export async function describe(res: Resources, root: Message, rootType: string, 
       const s = section(inner.msg, inner.type, dataPath, label(kind));
       if (kind === 'spinemodel') await spine(inner.msg, s);
       if (kind === 'model') await model(inner.msg, s);
+      if (kind === 'sound') Object.assign(s, soundOf(inner.msg));
       if (kind === 'sprite') await suggestAnimations(res, inner.msg, s);
       out.push(s);
     }

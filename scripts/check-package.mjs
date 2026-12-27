@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, rmSync } from 'node:fs';
 const { name, version } = JSON.parse(readFileSync('package.json', 'utf8'));
 const file = `${name}-${version}.vsix`;
 const packed = new Set(execFileSync('unzip', ['-Z1', file], { encoding: 'utf8' }).split('\n'));
-const missing = [...readdirSync('resources/java').map(f => 'dist/java/' + f), 'THIRD_PARTY_NOTICES.md', 'resources/defold-log.tmLanguage.json', 'resources/defold-log.language.json'].filter(f => !packed.has('extension/' + f));
+const missing = [...readdirSync('resources/java').map(f => 'dist/java/' + f), 'dist/lua/editor.lua', 'dist/scriptDialog.js', 'dist/scriptDialog.css', 'THIRD_PARTY_NOTICES.md', 'resources/defold-log.tmLanguage.json', 'resources/defold-log.language.json'].filter(f => !packed.has('extension/' + f));
 if (missing.length) {
   rmSync(file);
   throw new Error(`Missing in ${file}, which was removed: ${missing.join(', ')}`);

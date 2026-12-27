@@ -54,7 +54,7 @@ See what changed in a scene or a GUI as a picture instead of a text diff, and se
 ## What works
 
 **Scene editor** for `.collection` and `.go`
-- 2D and 3D view with sprites, atlases, TexturePacker atlases (`.tpatlas`), tile maps, labels, collision shapes and glTF models. Other components show as icons.
+- 2D and 3D view with sprites, atlases, TexturePacker atlases (`.tpatlas`), tile maps, labels, collision shapes, glTF models and meshes. Cameras show the space they see, and a selected light how far it reaches. Other components show as icons.
 - Sprites, tile maps, models, particles in scenes and GUI nodes use the shaders of your materials, and text is laid out by the installed Defold. **Play** runs shaders with a constant called `time`. A material whose constants are all zero waits for a script to set them, so what uses it is drawn the standard way until you try some values.
 - GUI components are drawn in front of the objects, with the outline of the screen. Click one to select its object; its nodes are changed in the `.gui` itself. A GUI that a script fills at run time shows as an icon.
 - **Try material constants**: with an object selected whose material has shaders of its own, open this below the properties and change the constants as numbers or colors. The values hold for every object with that material, only in this editor, and are never written to files.
@@ -62,7 +62,11 @@ See what changed in a scene or a GUI as a picture instead of a text diff, and se
 - **Try animation**: with a model selected, choose one of its animations and it starts to play, together with everything else that **Play** (`P`) moves. The choice holds for every object with that mesh, only in this editor. A model with a default animation shows it without that, others stand in the pose of their file.
 - What Defold calculated is kept on disk, so a file you open again needs no Java.
 - If Defold is not found, the toolbar says **Text: approximate** and the text is drawn by the browser.
-- Move, rotate and scale with handles. Hold Shift to snap. The Size tool (T) has handles for collision shapes: they grow around their middle, and with Alt the other side of a box stays in place.
+- Move, rotate and scale with handles, along the axes of the world or of the object (X). Hold Shift to snap; **Snap** sets the steps, or keeps snapping on. The Size tool (T) has handles for collision shapes: they grow around their middle, and with Alt the other side of a box stays in place.
+- Select several objects with a frame, and change the properties they have in common together. Values that differ show as **Mixed**.
+- Number fields calculate: `10*2`, `(64+8)/2`. `+=10`, `-=`, `*=` and `/=` start from the present value, so `+=10` moves every selected object by 10 from where it is.
+- Listen to a sound component with its gain, pan and speed.
+- Models are lit by the light components of the scene when their material reads them, and otherwise by the standard light of Defold's editor. Light files themselves are edited as text.
 - Outline with filter, multi-selection, rename, duplicate, copy and paste between files, and drag and drop to change the parent.
 - Spine skeletons drawn in scenes and GUI with their skin and default animation. **Play** runs the animations; nothing is redrawn while they are stopped.
   - Poses come from the Spine extension in the dependencies of your `game.project`, the same plugin and version that the Defold editor uses. It runs in a helper process with Defold's own Java, which ends after 20 seconds without work.
@@ -70,7 +74,7 @@ See what changed in a scene or a GUI as a picture instead of a text diff, and se
 - **Spine scenes** (`.spinescene`, with `.spinejson` or `.skel` of Spine 4.2): choose an animation and a skin, or tick several skins to see them together, show the bones, play them at any speed, drag the timeline or go frame by frame with `,` and `.`. Events are marked on the timeline. What you choose here is not written to the file.
 - Properties for every built-in component type, Spine models, and `go.property()` values from scripts, including per-instance overrides.
 - Script properties of objects inside nested collections, set for one copy and stored in the open file. Click a collection, then click again to reach the object inside.
-- Resources from fetched libraries and Defold's builtins.
+- Resources from fetched libraries and Defold's builtins. Their files open read-only; **Defold: Open Library or Builtin File…** finds one by name.
 
 | 3D view with animated models | Handles of a collision shape |
 | --- | --- |
@@ -183,9 +187,15 @@ The project is read when you ask, nothing is indexed in the background.
 | --- | --- | --- |
 | ![Prints that stand out in the Defold output](screenshots/33-log-prints.webp) | ![An error with its stack trace](screenshots/34-log-errors.webp) | ![The line that a click in the output opened](screenshots/35-log-link.webp) |
 
-**On a phone**: start a debug build of the game there (or the Defold dev app) in the same network, then run **Defold: Build and Run on Phone or Another Device…** and enter its address. The game restarts with your project and takes saved files like one on this computer. Built files are only given to that device. The system may ask whether VS Code may accept connections: allow it.
+**On a phone**: start a debug build of the game there (or the Defold dev app) in the same network, then run **Defold: Build and Run on Phone or Another Device…**. Games made with Defold 1.14 or newer appear in the list by themselves; for others, enter the address. The game restarts with your project and takes saved files like one on this computer. Built files are only given to that device. The system may ask whether VS Code may accept connections: allow it.
 
 ![Run on a phone](screenshots/32-run-on-phone.webp)
+
+**In a browser**: **Defold: Build and Run in Browser (HTML5)** builds for the web and opens the page. Only this computer can reach it. Hot reload does not work there.
+
+**Clean build**: **Defold: Clean Build and Run** throws away what was built before and builds everything anew.
+
+**Editor scripts**: **Defold: Editor Script Commands…** lists the commands that `.editor_script` files of the project and its libraries offer for the open file and what is selected in it. Right-click a file or folder in the Explorer to run them for that one. What they print goes to the Defold output, and changes that they do not save can be undone. They run with the Lua of the installed Defold and may start programs and change files, as in the Defold editor. A mistake in `on_build_started` of `hooks.editor_script` stops the build. Not supported yet: hooks for bundling, routes of the editor's HTTP server and language servers.
 
 **Hot reload**: while the game runs, every saved file is built and loaded into it, also images saved by other programs. A change in an image, shader or GUI template reaches the atlas, material or GUI that uses it.
 
@@ -208,7 +218,9 @@ Files are edited in place: only the values you change are rewritten, so diffs st
 | , and . | Spine scene: one frame back or forward |
 | Alt + Up, Down | Change the drawing order (GUI) |
 | F | Frame the selection |
-| Shift + drag a handle | Snap |
+| X | Handles along the axes of the world or of the object |
+| Shift + drag a handle | Snap, or move freely when **Always snap** is on |
+| Drag over an empty place | Select with a frame, with Shift or Cmd/Ctrl to add |
 | Right or middle drag, Space + drag | Pan (right drag orbits in 3D) |
 | Alt + drag | Orbit in 3D |
 | F2, Delete, Cmd/Ctrl + D, C, V | Rename, delete, duplicate, copy, paste |

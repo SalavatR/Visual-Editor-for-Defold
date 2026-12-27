@@ -3,6 +3,9 @@
 !dist/webview.js
 !dist/webview.css
 !dist/java/**
+!dist/lua/**
+!dist/scriptDialog.js
+!dist/scriptDialog.css
 !package.json
 !resources/icon.png
 !resources/defold-log.*.json

@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { isTime } from '../core/look';
 import type { MaterialPreview, SceneTexts } from '../core/material';
 import { textAttributes } from '../core/material';
-import { sceneShader, SceneShader } from '../core/shading';
+import { isLight, sceneShader, SceneShader } from '../core/shading';
+import { lightValues, LightValues, setLights } from '../core/lights';
 
 /** What changes from one frame to the next. */
 export interface Moment {
@@ -22,6 +23,27 @@ export const plain = () => {
   if (!white) (white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)).needsUpdate = true;
   return white;
 };
+let whites: THREE.CubeTexture | undefined;
+export const plainCube = () => {
+  if (!whites) {
+    const side = () => Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
+    whites = new THREE.CubeTexture(Array.from({ length: 6 }, () => {
+      const c = side();
+      const x = c.getContext('2d')!;
+      x.fillStyle = '#fff';
+      x.fillRect(0, 0, 1, 1);
+      return c;
+    }));
+    whites.needsUpdate = true;
+  }
+  return whites;
+};
+let standard: LightValues | undefined;
+/** For what is drawn outside of a scene. */
+const standardLights = () => {
+  if (!standard) setLights((standard = lightValues()), []);
+  return standard!;
+};
 /** Attributes the scene has something for. */
 const KNOWN = /^(position|texcoord0?|color|page_index|texture_transform_2d)$/;
 
@@ -34,17 +56,19 @@ export type Use = 'node' | 'sprite' | 'text' | 'model' | 'particles' | 'spine';
 
 const INVERSE = /^(mtx_)?inv(erse)?_?view_?proj(ection)?$/i;
 /** Numbers that the shaders read and the material does not mention. Only scripts can set them. */
-export const unmentioned = (m: Shaded) => m.shader.uniforms.filter(u => !/^mat/.test(u.type) && !m.constants.some(c => c.name === u.name) && !/^(texture_size_recip|animation_data)$/.test(u.name));
+export const unmentioned = (m: Shaded) => m.shader.uniforms.filter(u => !isLight(u) && !m.shader.idle.includes(u.name) && !/^mat/.test(u.type) && !m.constants.some(c => c.name === u.name) && !/^(texture_size_recip|animation_data)$/.test(u.name));
 
 /** Why the shaders cannot be used in a scene. `trying`: the user sets values in place of a script. */
-export function unfit(m: Shaded, use: Use, trying = false): string | undefined {
+/** `streams`: attributes that the vertices have besides the usual ones. */
+export function unfit(m: Shaded, use: Use, trying = false, streams: string[] = []): string | undefined {
   const { shader } = m;
-  if (use === 'model' && /\bsampler(?!2D\b)\w+/.test(shader.vertex + shader.fragment)) return 'It reads a texture that is not a plain image';
+  if (use === 'model' && /\bsampler(?!2D\b|Cube\b)\w+/.test(shader.vertex + shader.fragment)) return 'It reads a texture that is not a plain image';
+  if (use !== 'model' && shader.cubes.length) return 'It reads a cubemap';
   if (/^(node|particles|spine)$/.test(use) && shader.samplers.length > 1) return 'It reads several textures';
-  const unset = shader.uniforms.find(u => !(u.type === 'mat4' && INVERSE.test(u.name)) && !(trying && unmentioned(m).includes(u)) && !m.constants.some(c => c.name === u.name) && !/^(view_proj|texture_size_recip)$/.test(u.name) && !(use === 'model' && u.name === 'animation_data'));
+  const unset = shader.uniforms.find(u => !isLight(u) && !shader.idle.includes(u.name) && !(u.type === 'mat4' && INVERSE.test(u.name)) && !(trying && unmentioned(m).includes(u)) && !m.constants.some(c => c.name === u.name) && !/^(view_proj|texture_size_recip)$/.test(u.name) && !(use === 'model' && u.name === 'animation_data'));
   if (unset) return `The material does not set ${unset.name}`;
   const known = use === 'model' ? MODEL : use === 'particles' ? PARTICLE : use === 'spine' ? SPINE : use === 'sprite' ? SPRITE : KNOWN;
-  const missing = use !== 'text' && Object.keys(shader.attributes).find(a => !known.test(a) && !m.attributes.some(o => o.name === a));
+  const missing = use !== 'text' && Object.keys(shader.attributes).find(a => !known.test(a) && !streams.includes(a) && !m.attributes.some(o => o.name === a));
   return missing ? `The material does not set ${missing}` : undefined;
 }
 
@@ -55,12 +79,19 @@ function blend(m: THREE.Material, mode: string) {
 }
 
 /** A three.js material with the shaders of a `.material`. */
-export function shade(m: Shaded, o: { textures: (sampler: string, index: number) => THREE.Texture; blend: string; values?: Record<string, number[]>; constants?: Record<string, number[]>; cache?: [number, number]; solid?: boolean }): THREE.RawShaderMaterial {
+export function shade(m: Shaded, o: { textures: (sampler: string, index: number) => THREE.Texture; blend: string; values?: Record<string, number[]>; constants?: Record<string, number[]>; cache?: [number, number]; solid?: boolean; lights?: LightValues }): THREE.RawShaderMaterial {
   const { shader } = m;
   const uniforms: Record<string, THREE.IUniform> = { ds_world: { value: new THREE.Matrix4() }, ds_normal: { value: new THREE.Matrix4() }, ds_scale: { value: 1 } };
   const settable = new Map<string, (v?: number[]) => void>();
   const changing: { type: string; set(v: number[] | THREE.Matrix4): void }[] = [];
   for (const u of shader.uniforms) {
+    if (isLight(u)) {
+      const lights = o.lights ?? standardLights();
+      if (u.blocks) uniforms[u.block!] = { value: lights.slots.slice(0, u.blocks) };
+      else if (u.block) (uniforms[u.block] ??= { value: {} }).value[u.name] = lights.info;
+      else uniforms[u.name] = { value: lights.info };
+      continue;
+    }
     const c = m.constants.find(c => c.name === u.name);
     const type = c?.type ?? (u.type !== 'mat4' ? 'USER' : INVERSE.test(u.name) ? 'INVERSE' : 'VIEWPROJ');
     const length = ({ float: 1, vec2: 2, vec3: 3, vec4: 4, mat3: 9, mat4: 16 }[u.type] ?? 4) * Math.max(1, u.size);
@@ -140,6 +171,8 @@ export function shadedGeometry(positions: number[], uvs: number[], index: number
 /** `still`: leave the vertices where they are in the file, for bones to move them. */
 export function modelGeometry(mesh: THREE.Mesh, still = false): THREE.BufferGeometry {
   const from = mesh.geometry;
+  // The vertices of a `.mesh` already have the names that its shaders use.
+  if (from.userData.streams) return from.clone();
   const g = new THREE.BufferGeometry();
   const copy = (name: string, attribute: string, n: number, change?: (v: number[]) => number[]) => {
     const a = from.getAttribute(name);

@@ -213,7 +213,7 @@ input[type="color"] { padding: 0 1px; width: 30px; flex: none; height: 24px; }
 .timeline { display: inline-flex; align-items: center; gap: 6px; } .timeline[hidden] { display: none; } .timeline input { width: 150px; padding: 0; } .clock { min-width: 52px; font-variant-numeric: tabular-nums; }
 .toolbar .screen-size { width: 64px; }
 
-body.merging { display: flex; flex-direction: column; } body.merging #app { flex: 1; height: auto; min-height: 0; } body.merging .changes { display: none; }
+body:is(.merging, .barred) { display: flex; flex-direction: column; } body:is(.merging, .barred) #app { flex: 1; height: auto; min-height: 0; } body.merging .changes { display: none; }
 .merge { flex: none; padding: 6px 10px; background: var(--bg); border-bottom: 1px solid var(--line); box-shadow: inset 4px 0 #ffb300; }
 .merge.chosen { box-shadow: inset 4px 0 #4caf50; } .merge.dropped { box-shadow: inset 4px 0 var(--line); }
 .merge > * + * { margin-top: 6px; } .merge > strong { display: block; } .merge > strong, .merge-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -246,3 +246,16 @@ body.merging { display: flex; flex-direction: column; } body.merging #app { flex
 .tile-selection, .tile-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .tile-groups { flex-basis: 100%; } .tile-groups i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; }
 
 .unknown { color: var(--vscode-editorWarning-foreground, #cca700); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+
+.marquee { position: absolute; z-index: 1; pointer-events: none; border: 1px solid var(--vscode-focusBorder, #0078d4); background: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 15%, transparent); }
+.snap { position: relative; }
+.snap > summary { list-style: none; cursor: pointer; padding: 2px 8px; border-radius: 3px; line-height: 18px; }
+.snap > summary::-webkit-details-marker { display: none; }
+.snap > summary:hover { background: var(--vscode-toolbar-hoverBackground, #5a5d5e50); }
+.snap.on > summary { background: var(--vscode-button-background, #0e639c); color: var(--vscode-button-foreground, #fff); }
+.snap > div { position: absolute; top: calc(100% + 6px); left: -2px; width: 190px; padding: 8px; display: grid; gap: 6px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 4px 14px #0006; }
+.snap label { display: grid; grid-template-columns: 52px 1fr 10px; gap: 6px; align-items: center; }
+.snap label.check { grid-template-columns: auto 1fr; }
+.snap .hint { margin: 0; }
+.archive { flex: none; padding: 4px 10px; background: var(--bg); color: var(--dim); border-bottom: 1px solid var(--line); }
+.listen { padding: 4px 8px 8px; }

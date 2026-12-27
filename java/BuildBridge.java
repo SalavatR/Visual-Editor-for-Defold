@@ -37,7 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * Request: id, result file, project folder, output folder, binary folder, platform, files to build (one on a line, or none for all), `resolve` to
  * fetch libraries first, `engine` to build one with the native extensions of the project,
- * `fetch` to do nothing but get the libraries.
+ * `fetch` to do nothing but get the libraries, `web` to make a bundle for the browser in the binary folder.
  * The result file has a line `error TAB path TAB line TAB message` for every error and `changed TAB path`
  * for every output with other content than before.
  */
@@ -173,7 +173,7 @@ public class BuildBridge {
         report(out, null, 0, e.toString());
     }
 
-    static List<String> build(String root, String output, String binaries, String platform, List<String> inputs, List<String> settings, boolean resolve, boolean engine, boolean fetchOnly) throws Exception {
+    static List<String> build(String root, String output, String binaries, String platform, List<String> inputs, List<String> settings, boolean resolve, boolean engine, boolean fetchOnly, boolean web) throws Exception {
         List<String> errors = new ArrayList<>();
         ProjectFiles files = new ProjectFiles();
         Project project = new Content(files, root, output, engine);
@@ -198,7 +198,12 @@ public class BuildBridge {
             project.setOption("variant", "debug");
             project.setOption("architectures", String.join(",", project.getPlatform().getArchitectures().getDefaultArchitectures()));
             project.setOption("liveupdate", "false");
-            for (TaskResult r : project.build(Progress.discarding(), "build"))
+            if (web) {
+                project.setOption("archive", "true");
+                project.setOption("bundle-output", binaries);
+                project.setOption("architectures", "wasm-web");
+            }
+            for (TaskResult r : project.build(Progress.discarding(), web ? new String[] {"build", "bundle"} : new String[] {"build"}))
                 if (!r.isOk()) report(errors, r.getTask().input(0), r.getLineNumber(), r.getMessage() == null || r.getMessage().isEmpty() ? String.valueOf(r.getException()) : r.getMessage());
         } catch (CompileExceptionError | MultipleCompileException e) {
             report(errors, e);
@@ -229,10 +234,11 @@ public class BuildBridge {
             String settings = text(in);
             boolean resolve = text(in).equals("resolve");
             String mode = text(in);
-            boolean engine = mode.equals("engine");
+            boolean web = mode.equals("web");
+            boolean engine = web || mode.equals("engine");
             try {
                 Bob.init();
-                Files.write(out, build(a[0], a[1], a[2], a[3], inputs.isEmpty() ? List.of() : Arrays.asList(inputs.split("\n")), settings.isEmpty() ? List.of() : Arrays.asList(settings.split("\n")), resolve, engine, mode.equals("fetch")), StandardCharsets.UTF_8);
+                Files.write(out, build(a[0], a[1], a[2], a[3], inputs.isEmpty() ? List.of() : Arrays.asList(inputs.split("\n")), settings.isEmpty() ? List.of() : Arrays.asList(settings.split("\n")), resolve, engine, mode.equals("fetch"), web), StandardCharsets.UTF_8);
                 answers.println("@" + id + " ok");
             } catch (Throwable e) {
                 answers.println("@" + id + " error " + String.valueOf(e).replaceAll("\\s+", " "));

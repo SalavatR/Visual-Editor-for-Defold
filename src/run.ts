@@ -2,8 +2,10 @@
 import * as vscode from 'vscode';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { Builder, BuildResult, Game, OUTPUT } from './host/build';
+import { Builder, BuildResult, Game, hostPlatform, OUTPUT } from './host/build';
 import { DeviceGame, parseAddress, Running } from './host/device';
+import { pickDevice } from './pickDevice';
+import { WebServer } from './host/web';
 import type { DefoldInstall } from './host/defold';
 import type { ProjectSource } from './host/project';
 import { affected, References } from './host/references';
@@ -18,8 +20,12 @@ export interface Context {
   layers(root: string): string[];
   /** What to call them. */
   label(root: string): string;
+  /** Runs a hook of an editor script. */
+  hook(root: string, name: string, options: object): Promise<void>;
   storage: string;
   classes: string;
+  /** Whether pages may open; not in a test. */
+  browse: boolean;
   /** Remembers the device that was used last. */
   memory: vscode.Memento;
 }
@@ -32,15 +38,18 @@ const MANY = 300;
 /** Lines at the end of the output that get links. */
 const LINKED = 5000;
 
-export function registerRun(context: Context): vscode.Disposable & { reloads: string[][]; fetch(root: string): Promise<void> } {
+export function registerRun(context: Context): vscode.Disposable & { print(text: string): void; showOutput(): void; reloads: string[][]; pages: string[]; fetch(root: string): Promise<void> } {
   const output = vscode.window.createOutputChannel('Defold', 'defold-log');
   const problems = vscode.languages.createDiagnosticCollection('defold');
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
   status.command = 'visualEditorForDefold.reload';
   const reloads: string[][] = [];
+  /** Addresses of HTML5 builds. */
+  const pages: string[] = [];
   const log = (s: string) => output.append(s);
   let builder: { defold: DefoldInstall; run: Builder } | undefined;
   let game: { root: string; layers: string[]; run: Running; watcher: vscode.Disposable; references: References } | undefined;
+  let web: WebServer | undefined;
   /** Files that changed after the last successful build. */
   let pending = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
@@ -175,8 +184,8 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
     void vscode.commands.executeCommand('setContext', 'visualEditorForDefold.running', false);
   };
 
-  /** `device`: run there instead of on this computer. */
-  const build = async (start: boolean, device?: { host: string; port: number }) => {
+  /** `device`: run there instead of on this computer. `browser`: build for HTML5 and open the page. `clean`: from nothing. */
+  const build = async (start: boolean, { device, browser, clean }: { device?: { host: string; port: number }; browser?: boolean; clean?: boolean } = {}) => {
     const root = await context.projectRoot();
     if (!root) return void vscode.window.showErrorMessage('No game.project found in this workspace.');
     const run = await getBuilder(root);
@@ -193,18 +202,43 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
     output.show(true);
     if (start) stop();
     const mine = turn;
+    const platform = browser ? 'wasm-web' : hostPlatform();
+    /** What goes wrong after the build does not undo it. */
+    const tell = (name: string, options: object) => context.hook(root, name, options).catch(e => output.appendLine(`ERROR:EDITOR: ${name}: ${(e as Error).message}`));
     const over = layers.length ? `, ${context.label(root)}` : '';
-    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Building with Defold ${builder!.defold.version}${over}`, cancellable: true }, (_, token) =>
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Building ${browser ? 'for the browser ' : ''}with Defold ${builder!.defold.version}${over}`, cancellable: true }, (_, token) =>
       queue(async () => {
         const late = () => token.isCancellationRequested || (start && mine !== turn);
         if (late()) return;
         token.onCancellationRequested(() => run.dispose());
         try {
           const begin = Date.now();
+          await context.hook(root, 'on_build_started', { platform });
+          if (late()) return;
+          if (clean) await run.clean(root);
+          if (browser) {
+            const page = await run.web(root, layers);
+            if (token.isCancellationRequested) return;
+            report(root, page);
+            const built = !!page.folder;
+            await tell('on_build_finished', { platform, success: built });
+            if (!page.folder) throw new Error('The build failed. See the Problems panel and the Defold output for details.');
+            output.appendLine(`Built in ${seconds(begin)}`);
+            if (late()) return;
+            web?.stop();
+            web = new WebServer(page.folder);
+            const address = await web.start();
+            output.appendLine(`The game is at ${address} until VS Code is closed. What it prints is in the console of the browser.`);
+            pages.push(address);
+            if (context.browse) await vscode.env.openExternal(vscode.Uri.parse(address));
+            return;
+          }
           const result = device ? await run.content(root, layers) : await run.build(root, layers);
           if (token.isCancellationRequested) return;
           report(root, result);
-          if (result.errors.length) throw new Error('The build failed. See the Problems panel and the Defold output for details.');
+          const built = !result.errors.length;
+          await tell('on_build_finished', { platform, success: built });
+          if (!built) throw new Error('The build failed. See the Problems panel and the Defold output for details.');
           output.appendLine(`Built in ${seconds(begin)}`);
           if (!start || late()) return;
           const running = device ? await DeviceGame.start(device, join(root, OUTPUT), builder!.defold.version, log) : new Game(await run.engine(root, layers), root, log);
@@ -220,6 +254,11 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
           game = { root, layers, run: running, watcher: watchers, references };
           void vscode.commands.executeCommand('setContext', 'visualEditorForDefold.running', true);
           idle();
+          void running.address().then(async url => {
+            await tell('on_target_launched', { url });
+            await running.ended;
+            await tell('on_target_terminated', { url });
+          }, () => {});
           void running.ended.then(() => game?.run === running && stop());
         } catch (e) {
           if (!token.isCancellationRequested) void vscode.window.showErrorMessage((e as Error).message);
@@ -254,22 +293,17 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
   };
 
   const all = vscode.Disposable.from(
-    output, links, problems, status, { dispose: stop }, { dispose: () => builder?.run.dispose() },
+    output, links, problems, status, { dispose: stop }, { dispose: () => web?.stop() }, { dispose: () => builder?.run.dispose() },
     vscode.commands.registerCommand('visualEditorForDefold.build', () => build(false)),
     vscode.commands.registerCommand('visualEditorForDefold.run', () => build(true)),
+    vscode.commands.registerCommand('visualEditorForDefold.cleanRun', () => build(true, { clean: true })),
+    vscode.commands.registerCommand('visualEditorForDefold.runInBrowser', () => build(true, { browser: true })),
     vscode.commands.registerCommand('visualEditorForDefold.runOnDevice', async (address?: string) => {
-      const text = address ?? (await vscode.window.showInputBox({
-        title: 'Run on Phone or Another Device',
-        prompt: 'The address of the device. Start a debug build of the game there first, in the same network. It restarts with this project.',
-        placeHolder: '192.168.1.20',
-        value: context.memory.get<string>('device'),
-        ignoreFocusOut: true,
-        validateInput: v => (!v.trim() || parseAddress(v) ? undefined : 'An address looks like 192.168.1.20 or 192.168.1.20:8001'),
-      }));
+      const text = address ?? (await pickDevice(context.memory.get<string>('device')));
       const device = text && parseAddress(text);
       if (!device) return;
       await context.memory.update('device', text.trim());
-      await build(true, device);
+      await build(true, { device });
     }),
     vscode.commands.registerCommand('visualEditorForDefold.stop', stop),
     vscode.commands.registerCommand('visualEditorForDefold.fetchLibraries', async () => {
@@ -284,5 +318,5 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
       await queue(reload);
     }),
   );
-  return { dispose: () => all.dispose(), reloads, fetch };
+  return { print: log, showOutput: () => output.show(true), dispose: () => all.dispose(), reloads, pages, fetch };
 }

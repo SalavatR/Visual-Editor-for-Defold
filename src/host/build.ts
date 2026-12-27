@@ -1,7 +1,7 @@
 import { ChildProcess, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { access, chmod, constants, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, constants, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { DefoldInstall } from './defold';
 import { postReload, Running } from './device';
@@ -23,8 +23,10 @@ export interface BuildResult {
 
 // A folder of our own, so that builds from other tools are left alone.
 export const OUTPUT = 'build/defold-studio';
+/** For the browser: other textures and shaders, so a folder of its own. */
+const WEB_OUTPUT = 'build/defold-studio-web';
 
-function hostPlatform(): string {
+export function hostPlatform(): string {
   const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64';
   if (process.platform === 'darwin') return `${arch}-macos`;
   if (process.platform === 'win32') return 'x86_64-win32';
@@ -73,14 +75,14 @@ export const hideSecrets = (text: string) => text.replace(/([?&][^=&\s]*(?:token
 const project = (root: string, layers: string[]) => Object.assign(new ProjectSource(root), { layers });
 
 /** Bob does not always notice that other settings files are used, or another order, and would keep the old settings. */
-async function freshSettings(root: string, layers: string[]) {
+async function freshSettings(root: string, layers: string[], output: string) {
   const hash = createHash('sha1');
   for (const l of layers) hash.update(`${l}\n`).update(await readFile(join(root, l))).update('\n');
   const key = layers.length ? hash.digest('hex') : '';
-  const mark = join(root, OUTPUT, '.settings');
+  const mark = join(root, output, '.settings');
   if ((await readFile(mark, 'utf8').catch(() => '')) === key) return;
-  await rm(join(root, OUTPUT, 'game.projectc'), { force: true });
-  await mkdir(join(root, OUTPUT), { recursive: true });
+  await rm(join(root, output, 'game.projectc'), { force: true });
+  await mkdir(join(root, output), { recursive: true });
   await writeFile(mark, key);
 }
 
@@ -99,13 +101,14 @@ export class Builder extends JavaHelper {
     return { main: 'BuildBridge', args: [], options: ['-Xmx2g'], classPath: [] };
   }
 
-  private async run(root: string, inputs: string[], mode: 'engine' | 'fetch' | '', layers: string[]): Promise<BuildResult> {
+  private async run(root: string, inputs: string[], mode: 'engine' | 'fetch' | 'web' | '', layers: string[]): Promise<BuildResult> {
     const absent = layers.find(l => !existsSync(join(root, l)));
     if (absent) throw new Error(`The settings file ${absent} does not exist. Choose the files again in Defold: Setup.`);
-    if (mode !== 'fetch') await freshSettings(root, layers);
+    const output = mode === 'web' ? WEB_OUTPUT : OUTPUT;
+    if (mode !== 'fetch') await freshSettings(root, layers, output);
     const resolve = mode === 'fetch' || (!inputs.length && (await project(root, layers).needsLibraries()));
-    const platform = hostPlatform();
-    const answer = await this.request([root, OUTPUT, join(root, OUTPUT, platform), platform, inputs.join('\n'), layers.map(l => l.replace(/^\/+/, '')).join('\n'), resolve ? 'resolve' : '', mode]).catch(e => {
+    const platform = mode === 'web' ? 'wasm-web' : hostPlatform();
+    const answer = await this.request([root, output, join(root, output, mode === 'web' ? 'bundle' : platform), platform, inputs.join('\n'), layers.map(l => l.replace(/^\/+/, '')).join('\n'), resolve ? 'resolve' : '', mode]).catch(e => {
       throw new Error(hideSecrets((e as Error).message));
     });
     const out: BuildResult = { errors: [], changed: [] };
@@ -121,6 +124,21 @@ export class Builder extends JavaHelper {
   /** Builds everything, with an engine of its own when the project has native extensions. */
   build(root: string, layers: string[] = []): Promise<BuildResult> {
     return this.run(root, [], 'engine', layers);
+  }
+  /** Builds a game for the browser and gives the folder with its page. */
+  async web(root: string, layers: string[] = []): Promise<BuildResult & { folder?: string }> {
+    const bundle = join(root, WEB_OUTPUT, 'bundle');
+    // What a game with another title has left.
+    await rm(bundle, { recursive: true, force: true });
+    const result = await this.run(root, [], 'web', layers);
+    if (result.errors.length) return result;
+    const name = (await readdir(bundle, { withFileTypes: true }).catch(() => [])).find(d => d.isDirectory() && existsSync(join(bundle, d.name, 'index.html')))?.name;
+    if (!name) throw new Error('Defold has made no page for the browser.');
+    return { ...result, folder: join(bundle, name) };
+  }
+  /** Forgets all that was built, so that the next build starts from nothing. */
+  async clean(root: string): Promise<void> {
+    for (const folder of [OUTPUT, WEB_OUTPUT]) await rm(join(root, folder), { recursive: true, force: true, maxRetries: 10 });
   }
   /** Builds everything but the engine, for a game that has one. */
   content(root: string, layers: string[] = []): Promise<BuildResult> {
@@ -180,7 +198,10 @@ export class Game implements Running {
   /** Asks the engine to load these outputs again. */
   async reload(paths: string[]): Promise<void> {
     if (!paths.length) return;
-    await postReload(`http://127.0.0.1:${await this.port}`, paths);
+    await postReload(await this.address(), paths);
+  }
+  async address() {
+    return `http://127.0.0.1:${await this.port}`;
   }
   stop() {
     this.child.kill();

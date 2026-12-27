@@ -21,10 +21,24 @@ export interface View {
   zoom: number;
 }
 
+/** How the handles of a scene move things. Kept for the whole project. */
+export interface Snapping {
+  /** Snap without holding Shift; then Shift moves freely. */
+  always?: boolean;
+  /** Without it the step follows the zoom. */
+  move?: number;
+  /** Degrees. */
+  rotate?: number;
+  scale?: number;
+  /** Along the axes of the object instead of those of the world. */
+  local?: boolean;
+}
+
 export type ToHost =
   | { type: 'ready' }
   | { type: 'select'; paths: Path[]; inside?: Inside }
   | { type: 'edit'; ops: Op[] }
+  | { type: 'snapping'; snapping: Snapping }
   | { type: 'rename'; path: Path; id: string }
   | { type: 'remove'; paths: Path[] }
   | { type: 'duplicate'; paths: Path[] }
@@ -32,7 +46,7 @@ export type ToHost =
   | { type: 'paste'; path?: Path }
   | { type: 'reparent'; path: Path; parent: Path | null }
   | { type: 'add'; node: NewNode['what']; component?: string; path?: Path; at?: number[] }
-  | { type: 'scriptProperty'; path: Path; componentId?: string; instance?: string; prop: { id: string; type: string }; value: string | null }
+  | { type: 'scriptProperty'; path: Path; componentId?: string; instance?: string; prop: { id: string; type: string }; value: string | null; also?: { path: Path; value: string | null }[] }
   | { type: 'addShape'; path: Path; shape: ShapeKind }
   /** GUI only. */
   | { type: 'addNode'; kind: GuiKind; path?: Path; at?: number[] }
@@ -57,7 +71,7 @@ export type ToHost =
   | { type: 'addEmitter'; shape: string; at?: number[] }
   | { type: 'resizeEmitter'; path: Path; size: Partial<Record<'X' | 'Y' | 'Z', number>> }
   | { type: 'addModifier'; modifier: string; path?: Path }
-  | { type: 'curve'; path: Path; list: string; key: string; points: CurvePoint[]; spread?: number }
+  | { type: 'curve'; path: Path; list: string; key: string; points?: CurvePoint[]; spread?: number; also?: { path: Path; points?: CurvePoint[]; spread?: number }[] }
   /** game.project only. A null value goes back to the default. */
   | { type: 'setting'; category: string; key: string; value: string | string[] | null }
   | { type: 'fetchLibraries' }
@@ -109,7 +123,7 @@ export interface MergeView {
 }
 
 export type ToWebview =
-  | { type: 'init'; mode: 'scene' | 'atlas' | 'spine' | 'tiles' | 'settings' | 'form'; ext: string; embeddable: string[]; readonly?: boolean }
+  | { type: 'init'; mode: 'scene' | 'atlas' | 'spine' | 'tiles' | 'settings' | 'form'; ext: string; embeddable: string[]; readonly?: boolean; /** From a library or from Defold. */ archive?: boolean; snapping?: Snapping }
   /** `flipbooks`: the animations that sprites and GUI nodes name. */
   | { type: 'scene'; nodes: SceneNode[]; gui?: GuiInfo; particles?: ParticleInfo; flipbooks?: Record<string, Flipbook> }
   | { type: 'atlas'; atlas: Atlas }
@@ -138,3 +152,6 @@ export type ToWebview =
   /** Files on disk come as a URI to fetch, those inside archives as data. */
   | { type: 'bytes'; path: string; uri?: string; data?: Uint8Array }
   | { type: 'spine' | 'particles' | 'text' | 'texts' | 'program' | 'pack'; id: number; data?: Uint8Array; error?: string };
+
+/** What happens in a dialog of an editor script. */
+export type DialogEvent = { closed: true } | { handler: string; value?: string | number | boolean | null };

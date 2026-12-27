@@ -4,11 +4,13 @@ What is still missing for everyday work on Defold projects in VS Code. Order may
 
 ## 1. Scenes (done)
 Known gaps:
-- Materials are applied to sprites, tile maps, labels, GUI nodes, models, particles and Spine. Not to particles in a GUI, not to paged atlases, not to models with cube maps or the light buffer, and not when its constants wait for a script (all zero). The value of a constant that a script sets is not known, but values can be tried by hand. Animations of models move bones only, without blending from one to the next.
+- Materials are applied to sprites, tile maps, labels, GUI nodes, models, particles and Spine. Not to particles in a GUI, not to paged atlases, not to models with `gltf.material`, whose constants the engine fills from the file, and not when its constants wait for a script (all zero). The value of a constant that a script sets is not known, but values can be tried by hand. Animations of models move bones only, without blending from one to the next.
 - Objects inside nested collections: only script properties can be set from outside, as in Defold. When such an object is renamed in its own file, what other files set for it stays under the old name.
 - Collision shapes are resized with handles in the flat view only, and moved through their numbers.
 - GUI components are drawn at the design size, in the default layout. Several GUIs in a collection are drawn in the order of the Defold editor, which mixes their nodes, not of the game, which draws one after the other; `gui.set_render_order` is ignored, because scripts are not taken into account (both decided on 2026-12-24). What a clipping node cuts stays together, which Defold does not promise. Material constants of their nodes are tried out in the `.gui`.
-- Files from libraries and builtins open as plain text copies.
+- Light components have no form; their files open as text. Lights only reach materials that read them, at most eight as in Defold. How a scaled object changes the range of its light is not taken into account.
+- A `.mesh` whose vertices come from a script shows as an icon. Its own file has a form without a picture.
+- Several objects: the atlas editor has its own way to change them together; lists and script messages are left out.
 
 ## 2. GUI editor
 Done. Known gaps:
@@ -31,7 +33,9 @@ Done for scenes and GUI: old on the left, new on the right, each with the files 
 - Setup page (done): downloading Defold is tested with small stand-ins for a release, not yet on Windows and Linux. Downloaded versions are not removed by themselves
 - Done: `game.project` form, fetching libraries, new files and new projects from templates, checking libraries for newer versions
 - References (done): paths in `.json` files are left alone on purpose, because configs differ between projects (decided on 2026-12-24). Not yet: names of renamed images in scripts and skeletons (they are listed), and glTF buffers next to the model
-- Hot reload is done for games started here and on another device by its address. The device part is tested with engines on the same computer, not yet with a real phone. Not yet: finding devices in the network by itself, debugging on a device (left to Defold Kit)
+- Hot reload is done for games started here and on another device by its address. The device part is tested with engines on the same computer, not yet with a real phone. Engines of Defold 1.14 are found in the network. Not yet: debugging on a device (left to Defold Kit)
+- Done: clean builds, builds for the browser (HTML5)
+- Editor scripts are done: commands, dialogs, settings, changes to resources and the hooks for building and starting. Not yet: hooks for bundling (they come with bundling), `get_http_server_routes` and `get_language_servers`. Tried with the scripts of Druid and Monarch
 
 - Fields and choices come from the installed Defold (done). The pictures do not follow by themselves: what a new field looks like has to be added. The fields of Spine and TexturePacker files are written down by hand
 

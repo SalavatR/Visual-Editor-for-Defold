@@ -5,9 +5,11 @@ import type { Path } from './edit';
 import { signature } from './compare';
 import { arcOf, buildGui, fontInfo, FontInfo, GuiVisual, PaintStep } from './gui';
 import { Flip, flipOf, nameOf } from './flipbook';
+import type { BufferUse } from './buffer';
+import { Light, LIGHT_EXT, readLight } from './lights';
 import { attributeValues, Look, lookOf } from './look';
 import { ParticleInfo, readParticles } from './particles';
-import { Frame, Resources, SpineInfo, TileGridInfo, tileInfo } from './resources';
+import { displaySize, Frame, Resources, SpineInfo, TileGridInfo, tileInfo } from './resources';
 
 export interface Transform {
   p: [number, number, number];
@@ -26,14 +28,17 @@ export interface Shape {
 export interface ModelMaterial {
   name: string;
   look?: Look;
-  textures: { sampler: string; texture: string }[];
+  /** `sides`: the images of a cubemap, +X, -X, +Y, -Y, +Z, -Z. */
+  textures: { sampler: string; texture: string; sides?: string[] }[];
 }
 export type Visual =
   /** `more` are the other textures of the material, `sampler` is the name of the first. A picture they lack has no frame. */
   | { kind: 'sprite'; frame: Frame; flip?: Flip; sampler?: string; more?: { sampler: string; frame?: Frame }[]; size?: [number, number]; slice9?: [number, number, number, number]; additive?: boolean; look?: Look }
   | { kind: 'label'; text: string; size: [number, number]; color: number[]; outline: number[]; shadow: number[]; pivot: string; lineBreak: boolean; font: FontInfo; material: string; leading: number; tracking: number; fontSize: number; arc?: [number, number]; blend: string }
-  | { kind: 'model'; mesh: string; materials: ModelMaterial[]; clips?: Clip[]; animation: string }
+  | { kind: 'model'; mesh: string; materials: ModelMaterial[]; clips?: Clip[]; animation: string; /** The mesh is a `.buffer`. */ buffer?: BufferUse }
+  | { kind: 'light'; light: Light }
   | { kind: 'shapes'; shapes: Shape[]; trigger: boolean }
+  | CameraView
   | { kind: 'tilemap'; image: string; info: TileGridInfo; layers: { z: number; cells: number[] }[]; look?: Look }
   | { kind: 'spine'; spine: SpineInfo; additive?: boolean; look?: Look }
   | { kind: 'particles'; particles: ParticleInfo }
@@ -44,6 +49,15 @@ export type Visual =
   /** A whole GUI, on the component that shows it. */
   | GuiScene
   | { kind: 'icon' };
+/** In the order of the graphics card. */
+export const CUBE_SIDES = ['right', 'left', 'top', 'bottom', 'front', 'back'];
+/** What a camera sees: half of the width and height, and how far away, at both ends. */
+export interface CameraView {
+  kind: 'camera';
+  near: [number, number, number];
+  far: [number, number, number];
+  flat: boolean;
+}
 export interface GuiScene {
   kind: 'guiScene';
   size: [number, number];
@@ -223,7 +237,8 @@ class Builder {
               if (resource === undefined) {
                 const data = get(m, 'data');
                 node.visual = await this.visual(type, parse(data ? decodeString(rawOf(m, data)) : ''));
-              } else if (type === 'particlefx') {
+              } else if (LIGHT_EXT.test(type)) node.visual = { kind: 'light', light: readLight(type, await this.res.message(resource)) };
+              else if (type === 'particlefx') {
                 const { info, problems } = await readParticles(this.res, await this.res.message(resource), resource);
                 node.visual = { kind: 'particles', particles: info };
                 const at = problems.findIndex(p => p);
@@ -246,6 +261,13 @@ class Builder {
     const look = await lookOf(this.res, material).catch(() => undefined);
     const values = look?.custom || look?.waits ? attributeValues(m) : undefined;
     return values ? { ...look!, values } : look;
+  }
+  private async textures(list: { sampler: string; texture: string }[]): Promise<ModelMaterial['textures']> {
+    return Promise.all(list.filter(t => t.texture).map(async t => {
+      if (extOf(t.texture) !== 'cubemap') return t;
+      const cube = await this.res.message(t.texture).catch(() => undefined);
+      return { ...t, sides: CUBE_SIDES.map(s => str(cube, s)) };
+    }));
   }
   async visual(type: string, m: Message): Promise<Visual> {
     switch (type) {
@@ -311,16 +333,27 @@ class Builder {
         if (/\.dae$/i.test(str(m, 'mesh'))) throw new Error(`Defold no longer builds Collada files. Export ${str(m, 'mesh')} as .glb or .gltf.`);
         const materials = await Promise.all(all(m, 'materials').map(async ({ msg }): Promise<ModelMaterial> => {
           const look = await this.look(str(msg, 'material'), msg!);
-          return { name: str(msg, 'name'), ...(look && { look }), textures: all(msg, 'textures').map(t => ({ sampler: str(t.msg, 'sampler'), texture: str(t.msg, 'texture') })).filter(t => t.texture) };
+          return { name: str(msg, 'name'), ...(look && { look }), textures: await this.textures(all(msg, 'textures').map(t => ({ sampler: str(t.msg, 'sampler'), texture: str(t.msg, 'texture') }))) };
         }));
         // The way models were written before they could have several materials.
         if (!materials.length) {
           const look = str(m, 'material') ? await this.look(str(m, 'material'), parse('')) : undefined;
-          materials.push({ name: '', ...(look && { look }), textures: all(m, 'textures').map(f => ({ sampler: '', texture: scalarOf(m, f) })).filter(t => t.texture) });
+          materials.push({ name: '', ...(look && { look }), textures: await this.textures(all(m, 'textures').map(f => ({ sampler: '', texture: scalarOf(m, f) }))) });
         }
         // Without its animations a model still has a pose.
         const clips = str(m, 'animations') ? await this.res.clips(str(m, 'animations')).catch(() => undefined) : undefined;
         return { kind: 'model', mesh: str(m, 'mesh'), materials, ...(clips?.length && { clips }), animation: str(m, 'default_animation') };
+      }
+      case 'mesh': {
+        const vertices = str(m, 'vertices');
+        if (!vertices) throw new Error('No vertices are set');
+        const look = str(m, 'material') ? await this.look(str(m, 'material'), parse('')) : undefined;
+        const primitive = str(m, 'primitive_type', 'PRIMITIVE_TRIANGLES');
+        return {
+          kind: 'model', mesh: vertices, animation: '',
+          materials: [{ name: '', ...(look && { look }), textures: await this.textures(all(m, 'textures').map(f => ({ sampler: '', texture: scalarOf(m, f) }))) }],
+          buffer: { primitive: /LINES/.test(primitive) ? 'lines' : /STRIP/.test(primitive) ? 'strip' : 'triangles', position: str(m, 'position_stream') || 'position', normal: str(m, 'normal_stream') || 'normal' },
+        };
       }
       case 'spinemodel': {
         const look = str(m, 'material') ? await this.look(str(m, 'material'), parse('')) : undefined;
@@ -336,6 +369,21 @@ class Builder {
           return [{ type: kind, data: data.slice(at, at + num(f.msg, 'count')), t: transformOf(f.msg!), n, at }];
         });
         return shapes.length ? { kind: 'shapes', shapes, trigger: /TRIGGER/.test(str(m, 'type')) } : { kind: 'icon' };
+      }
+      case 'camera': {
+        const [w, hh] = await displaySize(this.res);
+        const [near, far] = [num(m, 'near_z'), num(m, 'far_z')];
+        if (num(m, 'orthographic_projection')) {
+          // The other modes fit the zoom to the window. In one of the size of the project it is 1.
+          const zoom = str(m, 'orthographic_mode', 'ORTHO_MODE_FIXED') === 'ORTHO_MODE_FIXED' ? num(m, 'orthographic_zoom', 1) : 1;
+          if (!(zoom > 0)) return { kind: 'icon' };
+          return { kind: 'camera', flat: true, near: [w / zoom / 2, hh / zoom / 2, near], far: [w / zoom / 2, hh / zoom / 2, far] };
+        }
+        const slope = Math.tan(num(m, 'fov') / 2);
+        const aspect = num(m, 'auto_aspect_ratio') ? w / hh : num(m, 'aspect_ratio');
+        if (!(slope > 0 && aspect > 0 && Number.isFinite(slope))) return { kind: 'icon' };
+        const at = (z: number): [number, number, number] => [slope * z * aspect, slope * z, z];
+        return { kind: 'camera', flat: false, near: at(near), far: at(far) };
       }
       case 'tilemap':
       case 'tilegrid': {

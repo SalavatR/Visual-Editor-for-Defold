@@ -19,7 +19,33 @@ interface Api {
   /** To the editor that shows this version of a file. */
   receiveAt(ref: string, m: unknown): Promise<void>;
   reloads: string[][];
+  pages: string[];
+  scripts: { dialog(): { tree: unknown; send(e: { handler: string; value?: string }): void } | undefined };
   references(): { path: string; places: { label: string; range: vscode.Range }[] }[];
+}
+
+/** Files inside the archives of Defold open like others, but cannot change. */
+async function archives(api: Api) {
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  api.sent.length = 0;
+  await vscode.commands.executeCommand('visualEditorForDefold.openArchived', '/builtins/render/default.render');
+  await until('the form of a builtin file', () => api.sent.some(m => m.type === 'properties' && m.sections[0]?.fields.some((f: { name: string }) => f.name === 'script')));
+  const init = api.sent.find(m => m.type === 'init')!;
+  assert.deepEqual([init.readonly, init.archive], [true, true]);
+  const tab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
+  assert.ok(tab()?.input instanceof vscode.TabInputCustom);
+  assert.equal((tab()!.input as vscode.TabInputCustom).uri.scheme, 'defold-archive');
+  await api.receive({ type: 'edit', ops: [{ op: 'set', path: [], names: ['script'], value: '/x.render_script' }] });
+  await until('the edit is refused', () => api.sent.some(m => m.type === 'error' && /belongs to a library/.test(m.message)));
+  assert.equal(vscode.workspace.textDocuments.filter(d => d.isDirty).length, 0);
+  console.log('TEST shot archive');
+  await new Promise(r => setTimeout(r, 3500));
+  // Code opens in the text editor, from the same place.
+  await api.receive({ type: 'open', resource: '/builtins/render/default.render_script' });
+  await until('a builtin script as text', () => vscode.window.activeTextEditor?.document.uri.scheme === 'defold-archive');
+  assert.match(vscode.window.activeTextEditor!.document.getText(), /function init/);
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  console.log('TEST ok: files of archives open in the visual editor');
 }
 
 async function references(api: Api, uri: vscode.Uri, project: string) {
@@ -737,6 +763,101 @@ async function hotReload(api: Api, uri: vscode.Uri, project: string) {
   console.log('TEST ok: hot reload on another device');
 }
 
+/** Commands, dialogs and hooks of editor scripts, a clean build, and a build for the browser. */
+async function editorScripts(api: Api, project: string) {
+  const at = (path: string) => vscode.Uri.file(join(project, path));
+  const write = (path: string, text: string) => vscode.workspace.fs.writeFile(at(path), Buffer.from(text));
+  const text = (path: string) => (existsSync(join(project, path)) ? readFileSync(join(project, path), 'utf8') : '');
+  const run = (label: string, path?: string) => vscode.commands.executeCommand('visualEditorForDefold.scriptCommands', path && at(path), undefined, label);
+  await write('tools/own.collection', 'name: "own"\nscale_along_z: 0\n');
+  await write('tools/own.editor_script', `
+local M = {}
+function M.get_commands()
+  return {
+    { label = "Add Object", query = { selection = { type = "resource", cardinality = "one" } }, active = function(o) return editor.can_add(o.selection, "children") end,
+      run = function(o)
+        editor.transact({ editor.tx.add(o.selection, "children", { type = "go", id = "made", position = { 1, 2, 0 }, components = { { type = "sprite" } } }) })
+        local made = editor.get(o.selection, "children")[1]
+        editor.transact({ editor.tx.set(editor.get(made, "components")[1], "id", "body") })
+        assert(editor.get(editor.get("/tools/own.collection", "children")[1], "position")[2] == 2)
+        editor.save()
+        editor.create_resources({ "/tools/new.script", { "/tools/note.txt", "hi" } })
+        assert(editor.resource_attributes("/tools").is_directory and editor.resource_attributes("/builtins/materials/sprite.material").is_file)
+        assert(editor.execute(editor.platform:find("win32") and "cmd" or "echo", editor.platform:find("win32") and "/c echo out" or "out", { out = "capture" }) == "out")
+      end },
+    { label = "Ask", run = function()
+        local name = editor.ui.show_dialog(editor.ui.component(function()
+          local v, set = editor.ui.use_state("a")
+          return editor.ui.dialog({ title = "Name", content = editor.ui.string_field({ value = v, on_value_changed = set }), buttons = { editor.ui.dialog_button({ text = "OK", default = true, result = v }) } })
+        end)({}))
+        editor.create_resources({ { "/tools/answer.txt", name } })
+      end } }
+end
+return M`);
+  await write('hooks.editor_script', 'local function note(s) local f = io.open("tools/hooks.txt", "a") f:write(s .. "\\n") f:close() end\nreturn { on_build_started = function(o) note("started " .. o.platform) end, on_build_finished = function(o) note("finished " .. tostring(o.success)) end, on_target_launched = function(o) note("launched " .. o.url:sub(1, 7)) end, on_target_terminated = function() note("ended") end }');
+  await new Promise(r => setTimeout(r, 500));
+  await run('Add Object', 'tools/own.collection');
+  assert.match(text('tools/own.collection'), /id: "made"[\s\S]*id: \\"body\\"/);
+  assert.match(text('tools/new.script'), /function init/);
+  assert.equal(text('tools/note.txt'), 'hi');
+  const asking = run('Ask');
+  await until('the dialog', () => !!api.scripts.dialog()?.tree);
+  await new Promise(r => setTimeout(r, 1500));
+  console.log('TEST shot dialog');
+  await new Promise(r => setTimeout(r, 1500));
+  api.scripts.dialog()!.send({ handler: '/f/c', value: 'typed' });
+  await new Promise(r => setTimeout(r, 300));
+  api.scripts.dialog()!.send({ handler: '/f/b1' });
+  await asking;
+  assert.equal(text('tools/answer.txt'), 'typed');
+  console.log('TEST ok: commands and dialogs of editor scripts');
+
+  await write('build/defold-studio/old.txt', 'old');
+  await vscode.commands.executeCommand('visualEditorForDefold.cleanRun');
+  assert.equal(text('build/defold-studio/old.txt'), '');
+  await until('the game was started', () => /launched http:/.test(text('tools/hooks.txt')));
+  await vscode.commands.executeCommand('visualEditorForDefold.stop');
+  await until('the game has ended', () => /ended/.test(text('tools/hooks.txt')));
+  await vscode.commands.executeCommand('visualEditorForDefold.runInBrowser');
+  assert.equal(api.pages.length, 1);
+  const page = await fetch(api.pages[0]);
+  assert.match(await page.text(), /<canvas/);
+  assert.equal((await fetch(api.pages[0] + '../game.project')).status, 404);
+  assert.equal(text('tools/hooks.txt').match(/finished true/g)?.length, 2);
+  // A hook that fails stops the build.
+  const outputs = api.pages.length;
+  await write('hooks.editor_script', 'return { on_build_started = function() error("not now") end }');
+  void vscode.commands.executeCommand('visualEditorForDefold.runInBrowser');
+  await new Promise(r => setTimeout(r, 4000));
+  assert.equal(api.pages.length, outputs);
+  console.log('TEST ok: a clean build, a build for the browser, and hooks');
+
+  // Scripts of libraries, from a folder that is given: `druid` and `monarch` in it.
+  if (process.env.SCRIPTS) {
+    for (const lib of ['druid', 'monarch']) await vscode.workspace.fs.copy(vscode.Uri.file(join(process.env.SCRIPTS, lib)), at(lib));
+    await write('menu/menu.gui', 'fonts {\n  name: "big"\n  font: "/builtins/fonts/default.font"\n}\nnodes {\n  type: TYPE_TEXT\n  id: "title"\n  text: "x"\n  font: "big"\n}\nmaterial: "/builtins/materials/gui.material"\n');
+    await new Promise(r => setTimeout(r, 800));
+    await run('[Druid] Assign Layers', 'menu/menu.gui');
+    assert.match(text('menu/menu.gui'), /layer: "big"/);
+    await run('[Druid] Create Druid Widget', 'menu/menu.gui');
+    assert.match(text('menu/menu.lua'), /Menu/);
+    const settings = run('[Druid] Settings');
+    await until('the settings of Druid', () => !!api.scripts.dialog()?.tree);
+    await new Promise(r => setTimeout(r, 2000));
+    console.log('TEST shot druid');
+    await new Promise(r => setTimeout(r, 4000));
+    api.scripts.dialog()!.send({ handler: '/f/b1' });
+    await settings;
+    await write('scene/scene.gui_script', '-- mine');
+    await run('Create Monarch Scene From...', 'scene/scene.gui_script');
+    assert.match(text('scene/scene.collection'), /id: "monarch"[\s\S]*scene\.gui/);
+    assert.match(text('scene/scene.gui'), /script: "\/scene\/scene\.gui_script"/);
+    console.log('TEST ok: the scripts of Druid and Monarch');
+  }
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  for (const f of ['tools', 'hooks.editor_script']) await vscode.workspace.fs.delete(at(f), { recursive: true });
+}
+
 /** The webview reports what it shows through a hook that exists only in test mode. */
 /** The setup page: choosing a Defold for the project, and how its files open. */
 async function setup(api: Api, project: string) {
@@ -897,6 +1018,7 @@ export async function run() {
   if (process.env.PART === 'preview') return previews(api, process.env.FIXTURE!);
   if (process.env.PART === 'project') return projectFiles(api, process.env.FIXTURE!);
   if (process.env.PART === 'spine') return spines(api, process.env.FIXTURE!);
+  if (process.env.PART === 'scripts') return editorScripts(api, process.env.FIXTURE!);
   if (process.env.PART === 'folders') return folders(api, process.env.FIXTURE!);
   if (process.env.PART === 'reload') return hotReload(api, uri, process.env.FIXTURE!);
   if (process.env.PART === 'setup') return setup(api, process.env.FIXTURE!);
@@ -1169,7 +1291,9 @@ export async function run() {
   if (process.env.PART !== 'editors') await references(api, uri, project);
   await folders(api, project);
   if (process.env.PART !== 'editors') await hotReload(api, uri, project);
+  if (process.env.PART !== 'editors') await editorScripts(api, project);
   if (process.env.PART !== 'editors') await projectFiles(api, project);
+  await archives(api);
   if (process.env.PART !== 'editors') await previews(api, project);
   if (process.env.PART !== 'editors') await models(api, project);
   if (process.env.PART !== 'editors') await setup(api, project);

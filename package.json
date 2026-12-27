@@ -38,7 +38,8 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "workspaceContains:**/game.project"
+    "workspaceContains:**/game.project",
+    "onFileSystem:defold-archive"
   ],
   "contributes": {
     "languages": [
@@ -97,7 +98,7 @@
         "displayName": "Defold Resource Editor",
         "selector": [
           {
-            "filenamePattern": "*.{tilesource,tilemap,sprite,spinemodel,label,factory,collectionfactory,collectionproxy,collisionobject,sound,camera,model,mesh,material,font,input_binding,render,render_target,display_profiles,texture_profiles,appmanifest}"
+            "filenamePattern": "*.{tilesource,tilemap,sprite,spinemodel,label,factory,collectionfactory,collectionproxy,collisionobject,sound,camera,model,mesh,cubemap,material,font,input_binding,render,render_target,display_profiles,texture_profiles,appmanifest}"
           },
           {
             "filenamePattern": "game.project"
@@ -146,6 +147,11 @@
         "icon": "$(symbol-misc)"
       },
       {
+        "command": "visualEditorForDefold.openArchived",
+        "title": "Open Library or Builtin File…",
+        "category": "Defold"
+      },
+      {
         "command": "visualEditorForDefold.openText",
         "title": "Open as Text",
         "category": "Defold",
@@ -174,8 +180,23 @@
         "category": "Defold"
       },
       {
+        "command": "visualEditorForDefold.cleanRun",
+        "title": "Clean Build and Run",
+        "category": "Defold"
+      },
+      {
+        "command": "visualEditorForDefold.runInBrowser",
+        "title": "Build and Run in Browser (HTML5)",
+        "category": "Defold"
+      },
+      {
         "command": "visualEditorForDefold.runOnDevice",
         "title": "Build and Run on Phone or Another Device…",
+        "category": "Defold"
+      },
+      {
+        "command": "visualEditorForDefold.scriptCommands",
+        "title": "Editor Script Commands…",
         "category": "Defold"
       },
       {
@@ -239,12 +260,12 @@
         {
           "command": "visualEditorForDefold.merge",
           "group": "navigation",
-          "when": "git.activeResourceHasMergeConflicts && resourceExtname =~ /^\\.(collection|go|gui|atlas|tpatlas|particlefx|spinescene|tilemap|tilesource|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|material|font|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|project)$/"
+          "when": "git.activeResourceHasMergeConflicts && resourceExtname =~ /^\\.(collection|go|gui|atlas|tpatlas|particlefx|spinescene|tilemap|tilesource|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|cubemap|material|font|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|project)$/"
         },
         {
           "command": "visualEditorForDefold.openVisual",
           "group": "navigation",
-          "when": "!activeCustomEditorId && !isInDiffEditor && resourceExtname =~ /^\\.(collection|go|atlas|tpatlas|tilesource|tilemap|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|material|font|particlefx|spinescene|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|appmanifest|gui|project)$/"
+          "when": "!activeCustomEditorId && !isInDiffEditor && resourceExtname =~ /^\\.(collection|go|atlas|tpatlas|tilesource|tilemap|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|cubemap|material|font|particlefx|spinescene|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|appmanifest|gui|project)$/"
         },
         {
           "command": "visualEditorForDefold.openText",
@@ -254,7 +275,7 @@
         {
           "command": "visualEditorForDefold.compare",
           "group": "navigation",
-          "when": "activeCustomEditorId =~ /^visualEditorForDefold\\./ || isInDiffEditor && resourceExtname =~ /^\\.(collection|go|atlas|tpatlas|tilesource|tilemap|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|material|font|particlefx|spinescene|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|appmanifest|gui|project)$/"
+          "when": "activeCustomEditorId =~ /^visualEditorForDefold\\./ && resourceScheme != defold-archive || isInDiffEditor && resourceExtname =~ /^\\.(collection|go|atlas|tpatlas|tilesource|tilemap|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|cubemap|material|font|particlefx|spinescene|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|appmanifest|gui|project)$/"
         },
         {
           "command": "visualEditorForDefold.findReferences",
@@ -269,9 +290,14 @@
           "when": "visualEditorForDefold.active && resourceScheme == file"
         },
         {
+          "command": "visualEditorForDefold.scriptCommands",
+          "group": "navigation@3",
+          "when": "visualEditorForDefold.active && resourceScheme == file"
+        },
+        {
           "command": "visualEditorForDefold.compare",
           "group": "3_compare",
-          "when": "resourceExtname =~ /^\\.(collection|go|atlas|tpatlas|tilesource|tilemap|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|material|font|particlefx|spinescene|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|appmanifest|gui|project)$/"
+          "when": "resourceExtname =~ /^\\.(collection|go|atlas|tpatlas|tilesource|tilemap|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|cubemap|material|font|particlefx|spinescene|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|appmanifest|gui|project)$/"
         },
         {
           "command": "visualEditorForDefold.findReferences",
@@ -316,7 +342,7 @@
         {
           "command": "visualEditorForDefold.merge",
           "group": "1_modification",
-          "when": "scmProvider == git && scmResourceGroup == merge && resourceExtname =~ /^\\.(collection|go|gui|atlas|tpatlas|particlefx|spinescene|tilemap|tilesource|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|material|font|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|project)$/"
+          "when": "scmProvider == git && scmResourceGroup == merge && resourceExtname =~ /^\\.(collection|go|gui|atlas|tpatlas|particlefx|spinescene|tilemap|tilesource|sprite|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|cubemap|material|font|spinemodel|input_binding|render|render_target|display_profiles|texture_profiles|project)$/"
         }
       ]
     },

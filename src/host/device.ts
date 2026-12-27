@@ -18,6 +18,8 @@ export interface Running {
   /** Asks the engine to load these outputs again. */
   reload(paths: string[]): Promise<void>;
   stop(): void;
+  /** Where its engine listens. */
+  address(): Promise<string>;
 }
 
 const size = (n: number) => {
@@ -210,6 +212,9 @@ export class DeviceGame implements Running {
 
   async reload(paths: string[]): Promise<void> {
     if (paths.length) await postReload(this.engine, paths);
+  }
+  address() {
+    return Promise.resolve(this.engine);
   }
   /** Lets go of the game. It stays open on the device, but gets no more files. */
   stop() {

@@ -4,6 +4,8 @@ import { join, sep } from 'node:path';
 import { extOf, useSchema } from './core/schema';
 import { Resources } from './core/resources';
 import { compare } from './core/compare';
+import type { Path } from './core/edit';
+import { all, parse, str } from './core/textproto';
 import type { ToHost } from './core/protocol';
 import type { DefoldInstall } from './host/defold';
 import { ParticleRuntime } from './host/particleRuntime';
@@ -21,8 +23,10 @@ import { registerNewFile } from './newFile';
 import { registerNewProject } from './newProject';
 import { registerReferences } from './references';
 import { registerRun } from './run';
+import { registerEditorScripts } from './editorScripts';
 import { Setup } from './setup';
 import { registerBuilds } from './builds';
+import { ARCHIVE, ArchiveFiles, archiveUri, pickArchived } from './archive';
 
 /** An open visual editor. */
 interface Handle {
@@ -74,6 +78,7 @@ class Projects implements vscode.Disposable {
       p.source.layers = this.layers(root);
       p.source.librariesChanged();
       p.source.useEditor(defold?.jar);
+      this.onArchives?.(root);
       for (const helper of [p.spine, p.particles, p.preview, p.packer, p.manifest]) helper.use(defold);
       p.resources.invalidate();
       for (const s of p.sessions) if (!s.stored) {
@@ -84,6 +89,8 @@ class Projects implements vscode.Disposable {
     }
   }
   /** What was read for a project is dropped when no editor was open and nobody asked for anything during this time. */
+  /** The libraries of a project, or its Defold, are others now. */
+  onArchives?: (root: string) => void;
   private rests = new Map<string, NodeJS.Timeout>();
   rest(root: string) {
     clearTimeout(this.rests.get(root));
@@ -94,6 +101,17 @@ class Projects implements vscode.Disposable {
       p.source.release();
       p.resources.release();
     }, 60000));
+  }
+  /** What is selected in the visual editor in front. Nodes of a GUI are known there by their id. */
+  selected(): { path: string; paths: Path[] } | undefined {
+    for (const p of this.projects.values()) for (const h of p.sessions) {
+      if (!h.panel.active || h.stored || !h.uri.startsWith('file:')) continue;
+      const doc = vscode.workspace.textDocuments.find(d => d.uri.toString() === h.uri);
+      const gui = doc && h.path.endsWith('.gui') ? all(parse(doc.getText()), 'nodes').map(n => str(n.msg, 'id')) : undefined;
+      const paths = h.session.selection.filter(s => s.length).map((s): Path => (gui && s[0] === 'node' ? ['nodes', gui.indexOf(String(s[1]))] : s));
+      return { path: h.path, paths: paths.filter(s => !s.includes(-1)) };
+    }
+    return undefined;
   }
   get(root: string): Project {
     let p = this.projects.get(root);
@@ -133,6 +151,7 @@ class Projects implements vscode.Disposable {
       if (listing) source.filesChanged();
       if (path.startsWith('/.internal/lib/') || path === '/game.project') {
         source.librariesChanged();
+        if (path !== '/game.project') this.onArchives?.(root);
         project.spine.reset();
         everything = true;
         project.resources.invalidate();
@@ -263,6 +282,7 @@ class VisualEditor implements vscode.CustomTextEditorProvider {
           return (await vscode.window.showQuickPick(items, { canPickMany: true, matchOnDescription: true, placeHolder: 'Type a name or folder, then tick the images to add' }))?.map(i => i.path) ?? [];
         },
         openResource: path => void openResource(source, path),
+        snapping: { get: () => this.context.workspaceState.get(`snapping:${root}`), set: s => void this.context.workspaceState.update(`snapping:${root}`, s) },
         settings: { meta: () => source.settingsMeta(), fetched: urls => source.fetched(urls), fetch: () => this.fetch(root), versions: async urls => checkLibraries(urls, (await gitApi())?.git.path), openPage: page => void vscode.env.openExternal(vscode.Uri.parse(page)) },
         spine: request => project.spine.pose(request, source),
         preview: project.preview,
@@ -274,7 +294,7 @@ class VisualEditor implements vscode.CustomTextEditorProvider {
           return file && existsSync(file) ? webview.asWebviewUri(vscode.Uri.file(file)).toString() : undefined;
         },
       },
-      resources, source.toResource(document.uri.fsPath), /\.project(\.[^/\\]*)?$/.test(document.uri.fsPath) ? 'project' : extOf(document.uri.fsPath), readonly,
+      resources, source.toResource(document.uri.fsPath), /\.project(\.[^/\\]*)?$/.test(document.uri.fsPath) ? 'project' : extOf(document.uri.fsPath), document.uri.scheme === ARCHIVE ? 'archive' : readonly,
     );
     const handle: Handle = { path: source.toResource(document.uri.fsPath), uri: document.uri.toString(), panel, session, stored: version !== undefined, refresh: () => void session.refresh(true), forget: paths => session.forget(paths) };
     project.sessions.add(handle);
@@ -344,7 +364,7 @@ const testHook = { sent: [] as unknown[], versions: new Map<string, (m: ToHost) 
 const VISUAL = /\.(collection|go|gui|atlas|tpatlas|particlefx|spinescene)$/;
 
 /** Text resources with a form. */
-const FORM = /\.(tilesource|tilemap|sprite|spinemodel|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|material|font|input_binding|render|render_target|display_profiles|texture_profiles|appmanifest|project)$|\/game\.project\.[^/]+$/;
+const FORM = /\.(tilesource|tilemap|sprite|spinemodel|label|factory|collectionfactory|collectionproxy|collisionobject|sound|camera|model|mesh|cubemap|material|font|input_binding|render|render_target|display_profiles|texture_profiles|appmanifest|project)$|\/game\.project\.[^/]+$/;
 
 async function openResource(source: ProjectSource, path: string) {
   const file = source.toFile(path);
@@ -354,10 +374,10 @@ async function openResource(source: ProjectSource, path: string) {
     await (VISUAL.test(path) ? vscode.commands.executeCommand('vscode.openWith', uri, 'visualEditorForDefold.scene') : vscode.commands.executeCommand('vscode.open', uri));
     return;
   }
-  const text = await source.readText(path);
-  if (text === undefined) return void vscode.window.showErrorMessage(`File not found: ${path}`);
-  // Library and builtin files live in archives: show a copy.
-  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ content: text }), { preview: true });
+  if (!file || !(await source.readBytes(path))) return void vscode.window.showErrorMessage(`File not found: ${path}`);
+  // Library and builtin files live in archives.
+  const uri = archiveUri(source.root, path);
+  await (VISUAL.test(path) || FORM.test(path) ? vscode.commands.executeCommand('vscode.openWith', uri, viewTypeOf(uri)) : vscode.commands.executeCommand('vscode.open', uri));
 }
 
 function activeUri(): vscode.Uri | undefined {
@@ -409,7 +429,7 @@ async function compareWithGit(uri = activeUri()) {
 
 async function projectRoot(): Promise<string | undefined> {
   const active = activeUri();
-  const own = active?.scheme === 'file' ? findProjectRoot(active.fsPath) : undefined;
+  const own = active?.scheme === 'file' || active?.scheme === ARCHIVE ? findProjectRoot(active.fsPath) : undefined;
   if (own) return own;
   const found = await vscode.workspace.findFiles('**/game.project', '**/{build,node_modules,.*}/**', 20);
   const roots = found.map(u => vscode.Uri.joinPath(u, '..').fsPath);
@@ -425,6 +445,8 @@ export function activate(context: vscode.ExtensionContext) {
     },
   });
   const projects: Projects = new Projects(context, root => setup.install(root), root => setup.layers(root));
+  const archives = new ArchiveFiles(root => projects.get(root).source);
+  projects.onArchives = root => archives.changed(root);
   const merges = new Merges((before, after, title) => openDiff(before, after, viewTypeOf(after), title), uri => vscode.commands.executeCommand('vscode.openWith', uri, viewTypeOf(uri)));
   const editor = new VisualEditor(context, projects, root => run.fetch(root), merges);
   // Pages of hidden tabs are thrown away: their scenes and textures would only take memory.
@@ -433,12 +455,25 @@ export function activate(context: vscode.ExtensionContext) {
     if (uri) await vscode.commands.executeCommand('vscode.openWith', uri, viewType(uri));
   };
   const references = registerReferences({ source: root => projects.get(root).source, activeUri, projectRoot });
-  const run = registerRun({ source: root => projects.get(root).source, projectRoot, install: root => setup.install(root), layers: root => setup.buildLayers(root), label: root => setup.label(root), storage: context.globalStorageUri.fsPath, classes: join(context.extensionPath, 'dist', 'java'), memory: context.globalState });
+  const scripts = registerEditorScripts({
+    extension: context, source: root => projects.get(root).source, projectRoot, rootOf: findProjectRoot, install: root => setup.install(root), activeUri, selected: () => projects.selected(),
+    open: (root, path) => openResource(projects.get(root).source, path), fetch: root => run.fetch(root), print: text => run.print(text), showOutput: () => run.showOutput(),
+  });
+  const run: ReturnType<typeof registerRun> = registerRun({
+    hook: (root, name, options) => scripts.hook(root, name, options),  source: root => projects.get(root).source, projectRoot, install: root => setup.install(root), layers: root => setup.buildLayers(root), label: root => setup.label(root), storage: context.globalStorageUri.fsPath, classes: join(context.extensionPath, 'dist', 'java'), memory: context.globalState, browse: context.extensionMode !== vscode.ExtensionMode.Test });
   void vscode.commands.executeCommand('setContext', 'visualEditorForDefold.active', true);
   context.subscriptions.push(
-    references, run, projects, setup,
+    references, scripts, run, projects, setup,
     registerBuilds({ source: root => projects.get(root).source, current: root => setup.current(root), chosen: setup.onDidChoose }),
     registerNewFile({ source: root => projects.get(root).source, rootOf: findProjectRoot, projectRoot, activeUri, open: uri => vscode.commands.executeCommand(FORM.test(uri.path) || VISUAL.test(uri.path) ? 'visualEditorForDefold.openVisual' : 'vscode.open', uri) }),
+    vscode.workspace.registerFileSystemProvider(ARCHIVE, archives, { isReadonly: true, isCaseSensitive: true }),
+    vscode.commands.registerCommand('visualEditorForDefold.openArchived', async (path?: string) => {
+      const root = await projectRoot();
+      if (!root) return void vscode.window.showErrorMessage('No game.project found in this workspace.');
+      const { source } = projects.get(root);
+      const chosen = path ?? (await pickArchived(source));
+      if (chosen) await openResource(source, chosen);
+    }),
     registerNewProject(context, () => setup.install()?.jar),
     vscode.window.registerCustomEditorProvider('visualEditorForDefold.scene', editor, options),
     vscode.window.registerCustomEditorProvider('visualEditorForDefold.form', editor, options),
@@ -455,5 +490,5 @@ export function activate(context: vscode.ExtensionContext) {
     }),
   );
   void setup.start();
-  return context.extensionMode === vscode.ExtensionMode.Test ? Object.assign(testHook, { setup, references: references.results, reloads: run.reloads }) : undefined;
+  return context.extensionMode === vscode.ExtensionMode.Test ? Object.assign(testHook, { setup, references: references.results, reloads: run.reloads, pages: run.pages, scripts }) : undefined;
 }

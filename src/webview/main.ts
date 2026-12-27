@@ -1,6 +1,6 @@
 import type { Path } from '../core/edit';
 import { Changed } from '../core/paths';
-import type { SpineRequest, ToHost, ToWebview } from '../core/protocol';
+import type { Snapping, SpineRequest, ToHost, ToWebview } from '../core/protocol';
 import type { SceneNode } from '../core/scene';
 import type { Flipbook } from '../core/flipbook';
 import type { Section } from '../core/properties';
@@ -9,7 +9,9 @@ import { AtlasView } from './atlas';
 import type { Tiles } from '../core/tiles';
 import { TileState, TileView } from './tiles';
 import { h, MenuItem, showMenu } from './dom';
+import { calculation } from '../core/calc';
 import { Inspector } from './inspector';
+import { Listener } from './sound';
 import { Outline } from './outline';
 import type { Change } from '../core/compare';
 import { GuiInfo, layoutFor } from '../core/gui';
@@ -140,16 +142,21 @@ function makeInspector(isScene: boolean, readonly: boolean) {
         post(list ? { type: 'addResource', list } : { type: 'edit', ops });
       },
       rename: (path, id) => post({ type: 'rename', path, id }),
-      curve: (path, list, key, points, spread) => post({ type: 'curve', path, list, key, points, spread }),
-      script: (s, prop, value) => post({ type: 'scriptProperty', path: s.path, componentId: s.script?.componentId, instance: s.script?.instance, prop: { id: prop.id, type: prop.type }, value }),
+      curve: (s, list, key, [first, ...others]) => post({ type: 'curve', path: s.path, list, key, ...first, ...(s.also && { also: s.also.map((path, i) => ({ path, ...others[i] })) }) }),
+      script: (s, prop, [value, ...others]) => post({
+        type: 'scriptProperty', path: s.path, componentId: s.script?.componentId, instance: s.script?.instance, prop: { id: prop.id, type: prop.type }, value,
+        ...(s.also && { also: s.also.map((path, i) => ({ path, value: others[i] })) }),
+      }),
       pick,
       open: resource => post({ type: 'open', resource }),
+      listener,
     },
     isScene, readonly,
   );
 }
 
 let isGui = false;
+const listener = new Listener(bytes, showError);
 
 function startForm(readonly: boolean, ext: string) {
   const inspector = makeInspector(false, readonly);
@@ -282,7 +289,7 @@ function startSpine(readonly: boolean) {
   onPeer = m => editor.follow(m);
 }
 
-function startScene(ext: string, embeddable: string[], readonly: boolean) {
+function startScene(ext: string, embeddable: string[], readonly: boolean, snapping: Snapping) {
   isGui = ext === 'gui';
   let nodes: SceneNode[] = [];
   let selection: string[] = state.selection ?? [];
@@ -332,7 +339,7 @@ function startScene(ext: string, embeddable: string[], readonly: boolean) {
     const text = `${seconds.toFixed(2)} s`;
     if (clock.textContent !== text) clock.textContent = text;
   }
-  const viewport = new Viewport(view, { bytes, texts, program, textProblem, particles, particleProblem, spine, spineProblem, moved, edit: ops => post({ type: 'edit', ops }), resizeEmitter: (path, size) => post({ type: 'resizeEmitter', path, size }), time: showTime, select: (key, additive) => select(key ? [key] : [], additive, true) });
+  const viewport = new Viewport(view, { bytes, texts, program, textProblem, particles, particleProblem, spine, spineProblem, moved, edit: ops => post({ type: 'edit', ops }), resizeEmitter: (path, size) => post({ type: 'resizeEmitter', path, size }), time: showTime, selectAll: (keys, additive) => select(additive ? [...new Set([...selection, ...keys])] : keys, false, true), select: (key, additive) => select(key ? [key] : [], additive, true) });
   viewport.readonly = readonly;
   viewport.trials = state.constants ?? {};
   viewport.poses = state.poses ?? {};
@@ -373,7 +380,7 @@ function startScene(ext: string, embeddable: string[], readonly: boolean) {
     poses.show(list);
     const inside = list.length === 1 && !list[0].path ? list[0].inside : undefined;
     post({ type: 'select', paths: paths(), ...(inside && { inside }) });
-    if (paths().length !== 1 && !inside && !(isGui && !selection.length)) onProperties!([]);
+    if (!paths().length && !inside && !(isGui && !selection.length)) onProperties!([]);
   }
 
   onProperties = sections => {
@@ -384,7 +391,11 @@ function startScene(ext: string, embeddable: string[], readonly: boolean) {
       if (isGui && !selection.length) return inspector.render(sections);
       note = h('p', { class: 'hint' }, 'Select an object to see its properties.');
     }
-    else if (list.length > 1) note = h('p', { class: 'hint' }, `${list.length} objects selected.`);
+    else if (list.length > 1) {
+      const fixed = list.length - paths().length;
+      note = h('p', { class: 'hint' }, !sections.length ? `${list.length} objects selected. They have no properties in common that can be changed here.`
+        : `What you change here applies to ${fixed ? `${paths().length} of ${list.length} selected objects. The others belong to referenced files.` : `all ${list.length} selected objects.`}`);
+    }
     else if (n.error || !n.path)
       note = h('div', {},
         n.error ? h('p', { class: 'problem' }, n.error) : null,
@@ -392,7 +403,7 @@ function startScene(ext: string, embeddable: string[], readonly: boolean) {
           ? `“${n.id}” belongs to a referenced file. Its script properties can be set for this copy only, everything else is changed in that file.`
           : `“${n.id}” belongs to a referenced file and cannot be changed here.`),
         n.path ? null : ownerButton(n));
-    inspector.render(list.length === 1 && (n.path || n.inside) ? sections : [], note);
+    inspector.render(list.length > 1 ? (paths().length ? sections : []) : n && (n.path || n.inside) ? sections : [], note);
   };
   function ownerButton(n: SceneNode) {
     const owner = [...byKey.values()].filter(o => o.resource && o.kind !== 'component' && n.key.startsWith(o.key + '/')).sort((a, b) => b.key.length - a.key.length)[0];
@@ -544,6 +555,31 @@ function startScene(ext: string, embeddable: string[], readonly: boolean) {
   const plainText = h('span', { class: 'note', hidden: true }, 'Text: approximate');
   const play = h('button', { title: 'Play animations (P)', 'aria-pressed': 'false', hidden: true, onclick: () => play.setAttribute('aria-pressed', String(viewport.togglePlay())) }, 'Play');
   const grid = h('button', { title: 'Show grid', 'aria-pressed': 'true', onclick: () => { const on = viewport.toggleGrid(); grid.setAttribute('aria-pressed', String(on)); remember({ grid: on }); } }, 'Grid');
+  const space = h('button', { onclick: () => snap({ local: !snapping.local }) });
+  const step = (label: string, key: 'move' | 'rotate' | 'scale', unit: string, usual: string) => {
+    const input = h('input', { type: 'text', inputMode: 'decimal', class: 'number', value: snapping[key] ? String(snapping[key]) : '', placeholder: usual, 'aria-label': `${label} step`, onchange: () => {
+      const n = calculation(input.value)?.of(snapping[key] ?? (Number(usual) || 0));
+      // An empty field goes back to the usual step.
+      if (!input.value.trim()) snap({ [key]: undefined });
+      else if (n && n > 0 && Number.isFinite(n)) snap({ [key]: n });
+      input.value = snapping[key] ? String(snapping[key]) : '';
+    } });
+    return h('label', {}, h('span', {}, label), input, h('span', {}, unit));
+  };
+  const always = h('input', { type: 'checkbox', checked: !!snapping.always, onchange: () => snap({ always: always.checked }) });
+  const snapBox = h('details', { class: 'snap' }, h('summary', { title: 'Steps of the handles' }, 'Snap'),
+    h('div', {}, h('label', { class: 'check' }, always, 'Always snap'), h('p', { class: 'hint' }, 'Hold Shift for the opposite.'),
+      step('Move', 'move', '', 'By zoom'), step('Rotate', 'rotate', '°', '15'), isEffect ? null : step('Scale', 'scale', '', '0.1')));
+  addEventListener('pointerdown', e => snapBox.contains(e.target as Node) || (snapBox.open = false), true);
+  function snap(change: Snapping, keep = true) {
+    snapping = { ...snapping, ...change };
+    viewport.setSnapping(snapping);
+    space.textContent = snapping.local ? 'Local' : 'World';
+    space.title = `Handles follow the axes of ${snapping.local ? 'the object' : 'the world'} (X)`;
+    snapBox.classList.toggle('on', !!snapping.always);
+    if (keep) post({ type: 'snapping', snapping });
+  }
+  snap({}, false);
   // Layouts of a GUI: values changed while one is shown apply to it only.
   const layoutBox = h('div', { class: 'group', hidden: true });
   const show = (name: string) => {
@@ -620,7 +656,7 @@ function startScene(ext: string, embeddable: string[], readonly: boolean) {
     h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Scene tools' },
       h('div', { class: 'group', hidden: readonly }, toolButton('translate', 'Move', 'Move (W)'), toolButton('rotate', 'Rotate', 'Rotate (E)'), !isEffect && toolButton('scale', 'Scale', 'Scale (R)'), toolButton('size', 'Size', isGui || isEffect ? 'Resize (T)' : 'Resize collision shapes (T). Alt keeps the other side of a box in place')),
       h('div', { class: 'group' }, h('button', { title: 'Frame selection (F)', onclick: () => viewport.frame() }, 'Frame'), grid, play, timeline, approximate, unavailable, plainText, isGui ? null : mode),
-      layoutBox, screenBox, changesBox),
+      h('div', { class: 'group', hidden: readonly }, space, snapBox), layoutBox, screenBox, changesBox),
   );
   if (state.grid === false) grid.setAttribute('aria-pressed', String(viewport.toggleGrid()));
 
@@ -643,9 +679,11 @@ function startScene(ext: string, embeddable: string[], readonly: boolean) {
     else if (key === 'r') setTool('scale');
     else if (key === 'h' && selection.length) toggleHidden();
     else if (key === 't') setTool('size');
+    else if (key === 'x' && !readonly) space.click();
     else if (key === 'p' && viewport.animated) play.click();
     else if (key === 'f') viewport.frame();
     else if (e.key === 'F2') { const n = selected()[0]; if (n?.path && !n.inherited && !readonly && n.type !== 'modifier') outline.startRename(n); }
+    else if (e.key === 'Escape' && snapBox.open) snapBox.open = false;
     else if (e.key === 'Escape') select([], false);
     else return;
     e.preventDefault();
@@ -695,7 +733,12 @@ function showMerge(m: MergeView) {
 addEventListener('message', (e: MessageEvent<ToWebview>) => {
   const m = e.data;
   switch (m.type) {
-    case 'init': return m.mode === 'scene' ? startScene(m.ext, m.embeddable, !!m.readonly) : m.mode === 'atlas' ? startAtlas(!!m.readonly) : m.mode === 'spine' ? startSpine(!!m.readonly) : m.mode === 'tiles' ? startTiles(!!m.readonly, m.ext) : m.mode === 'settings' ? startSettings(!!m.readonly) : startForm(!!m.readonly, m.ext);
+    case 'init':
+      if (m.archive && !document.querySelector('.archive')) {
+        document.body.classList.add('barred');
+        document.body.prepend(h('div', { class: 'archive', role: 'note' }, 'This file belongs to a library or to Defold. You can look around, but not change it.'));
+      }
+      return m.mode === 'scene' ? startScene(m.ext, m.embeddable, !!m.readonly, m.snapping ?? {}) : m.mode === 'atlas' ? startAtlas(!!m.readonly) : m.mode === 'spine' ? startSpine(!!m.readonly) : m.mode === 'tiles' ? startTiles(!!m.readonly, m.ext) : m.mode === 'settings' ? startSettings(!!m.readonly) : startForm(!!m.readonly, m.ext);
     case 'scene': return onScene?.(m.nodes, m.gui, m.particles, m.flipbooks);
     case 'atlas': return onAtlas?.(m.atlas);
     case 'material': return onMaterial?.(m.material, m.characters);

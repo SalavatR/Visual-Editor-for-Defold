@@ -8,12 +8,20 @@ export interface ShaderUniform {
   type: string;
   /** Length of an array. */
   size: number;
+  /** The block is a list of this many. */
+  blocks?: number;
 }
+/** The lights of a scene. The engine sets them, not the material. */
+export const isLight = (u: { name: string; blocks?: number }) => u.name === 'light_info' || (!!u.blocks && /^(position|color|direction_range|params)$/.test(u.name));
 export interface SceneShader {
   vertex: string;
   fragment: string;
   uniforms: ShaderUniform[];
+  /** Constants without any effect on the picture. */
+  idle: string[];
   samplers: string[];
+  /** Those of them that read a cubemap. */
+  cubes: string[];
   /** Vertex attributes with their types. */
   attributes: Record<string, string>;
 }
@@ -24,17 +32,17 @@ const PRECISION = '(?:(?:highp|mediump|lowp)\\s+)?';
 function uniformsOf(code: string, prefix: string): { code: string; uniforms: ShaderUniform[] } {
   const structs = new Map([...code.matchAll(/struct\s+(\w+)\s*\{([^}]*)\}\s*;/g)].map(m => [m[1], m[2]]));
   const uniforms: ShaderUniform[] = [];
-  const field = (list: string, block?: string) => {
-    for (const m of list.matchAll(new RegExp(`${PRECISION}(\\w+)\\s+(\\w+)(?:\\[(\\d+)\\])?\\s*;`, 'g'))) uniforms.push({ ...(block && { block }), type: m[1], name: m[2], size: Number(m[3] ?? 0) });
+  const field = (list: string, block?: string, blocks?: string) => {
+    for (const m of list.matchAll(new RegExp(`${PRECISION}(\\w+)\\s+(\\w+)(?:\\[(\\d+)\\])?\\s*;`, 'g'))) uniforms.push({ ...(block && { block }), ...(blocks && { blocks: Number(blocks) }), type: m[1], name: m[2], size: Number(m[3] ?? 0) });
   };
-  for (const m of [...code.matchAll(new RegExp(`uniform\\s+(${PRECISION}(\\w+)\\s+(\\w+)(?:\\[\\d+\\])?\\s*;)`, 'g'))]) {
+  for (const m of [...code.matchAll(new RegExp(`uniform\\s+(${PRECISION}(\\w+)\\s+(\\w+)(?:\\[(\\d+)\\])?\\s*;)`, 'g'))]) {
     const fields = structs.get(m[2]);
     if (fields === undefined) {
       field(m[1]);
       continue;
     }
     code = code.replace(new RegExp(`\\b${m[3]}\\b`, 'g'), prefix + m[3]);
-    field(fields, prefix + m[3]);
+    field(fields, prefix + m[3], m[4]);
   }
   return { code, uniforms };
 }
@@ -66,6 +74,10 @@ export function sceneShader(m: MaterialPreview): SceneShader {
   vertex = derive(vertex, 'sdf_params', () => 'vec4(sdf_params.xy, sdf_params.z / ds_scale, sdf_params.w)', 'uniform highp float ds_scale;');
   // The scene fills its own.
   const all = [...v.uniforms, ...f.uniforms].filter(u => !/^ds_(world|normal)$/.test(u.name));
+  // What the fragment shader does not read does not count, such as the `light` of `model.vp`.
+  const unread = [...v.code.matchAll(new RegExp(`\\bout\\s+${PRECISION}\\w+\\s+(\\w+)\\s*;`, 'g'))].map(o => o[1]).filter(o => !new RegExp(`\\bin\\s+${PRECISION}\\w+\\s+${o}\\s*;`).test(f.code));
+  const matters = v.code.replace(/^\s*(\w+) = [^;]*;$/gm, (line, name: string) => (unread.includes(name) ? '' : line)) + f.code;
+  const idle = all.filter(u => u.block && !u.blocks && !new RegExp(`\\b${u.block}\\.${u.name}\\b`).test(matters)).map(u => u.name).filter(name => !all.some(u => u.name === name && (!u.block || new RegExp(`\\b${u.block}\\.${name}\\b`).test(matters))));
   const sampler = (u: ShaderUniform) => /sampler/.test(u.type);
-  return { vertex, fragment: f.code, uniforms: all.filter(u => !sampler(u)), samplers: all.filter(sampler).map(u => u.name), attributes };
+  return { vertex, fragment: f.code, uniforms: all.filter(u => !sampler(u)), idle, samplers: all.filter(sampler).map(u => u.name), cubes: all.filter(u => u.type === 'samplerCube').map(u => u.name), attributes };
 }

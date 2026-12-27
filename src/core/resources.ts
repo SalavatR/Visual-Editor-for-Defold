@@ -251,6 +251,12 @@ export async function projectValue(res: Resources, category: string, key: string
   return new RegExp(`^${key}\\s*=\\s*(.*)$`, 'm').exec(part)?.[1].trim();
 }
 
+/** Width and height of the window that a project asks for. */
+export async function displaySize(res: Resources): Promise<[number, number]> {
+  const [w, h] = await Promise.all((['width', 'height'] as const).map(async k => Number(await projectValue(res, 'display', k))));
+  return [w > 0 ? w : 960, h > 0 ? h : 640];
+}
+
 function sizeOf(data: Uint8Array): [number, number] | undefined {
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
   if (data.length >= 24 && v.getUint32(0) === 0x89504e47) return [v.getUint32(16), v.getUint32(20)];

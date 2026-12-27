@@ -38,7 +38,8 @@ writeFileSync(join(dir, 'u/User/settings.json'), JSON.stringify({
 const env = { ...process.env, FIXTURE: join(dir, 'p') };
 delete env.ELECTRON_RUN_AS_NODE;
 // Its own process group, so that a hang leaves no helper processes behind.
-const PORT = 9387;
+// TEST_PORT: another one for each part that runs at the same time.
+const PORT = Number(process.env.TEST_PORT ?? 9387);
 const child = spawn(code, [`--remote-debugging-port=${PORT}`, join(dir, 'p'), `--extensionDevelopmentPath=${resolve('.')}`, `--extensionTestsPath=${resolve('dist/test/vscode.js')}`, `--user-data-dir=${join(dir, 'u')}`, `--extensions-dir=${join(dir, 'e')}`, '--disable-workspace-trust', '--skip-welcome', '--skip-release-notes', '--disable-updates',
   // Draw also while other windows cover this one.
   '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'], { env, detached: true });
@@ -90,7 +91,7 @@ async function press(what) {
   }
   if (what === 'pose' || what === 'clip' || what.startsWith('seek ')) {
     // Chooses an animation in a scene, or plays or moves the one of a model.
-    const pages = (await (await fetch('http://127.0.0.1:9387/json')).json()).filter(t => t.type === 'iframe' && /^vscode-webview:/.test(t.url));
+    const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(t => t.type === 'iframe' && /^vscode-webview:/.test(t.url));
     for (const t of pages) {
       const ws = new WebSocket(t.webSocketDebuggerUrl);
       await new Promise(r => (ws.onopen = r));
@@ -126,7 +127,7 @@ async function press(what) {
   }
   if (what === 'try') {
     // Selects the model and changes a constant of its material in the panel of the scene.
-    const pages = (await (await fetch('http://127.0.0.1:9387/json')).json()).filter(t => t.type === 'iframe' && /^vscode-webview:/.test(t.url));
+    const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(t => t.type === 'iframe' && /^vscode-webview:/.test(t.url));
     for (const t of pages) {
       const ws = new WebSocket(t.webSocketDebuggerUrl);
       await new Promise(r => (ws.onopen = r));
@@ -155,7 +156,7 @@ async function press(what) {
   }
   if (what.startsWith('screen ')) {
     // Picks a screen size in every GUI that is open, and collects what the console would say.
-    const pages = (await (await fetch('http://127.0.0.1:9387/json')).json()).filter(t => t.type === 'iframe' && /^vscode-webview:/.test(t.url));
+    const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(t => t.type === 'iframe' && /^vscode-webview:/.test(t.url));
     for (const t of pages) {
       const ws = new WebSocket(t.webSocketDebuggerUrl);
       await new Promise(r => (ws.onopen = r));

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Editor scripts**: the commands of `.editor_script` files in the project and its libraries run with **Defold: Editor Script Commands…** or from the menu of a file, with their dialogs and settings. `hooks.editor_script` is called when a build starts and ends and when the game starts and ends. Not supported yet: hooks for bundling, routes of the editor's HTTP server and language servers.
+- **Build and Run in Browser (HTML5)**, and **Clean Build and Run**, which builds everything anew.
+- **Devices are found by themselves**: **Build and Run on Phone or Another Device…** lists the debug builds of Defold 1.14 in your network. Typing an address still works.
+- **Properties of several objects at once**: select objects, components, GUI nodes or emitters and change what they have in common. Values that differ show as **Mixed** and stay until you type a new one.
+- **Calculate in number fields**: type `10*2` or `(64+8)/2`. `+=10`, `-=`, `*=` and `/=` start from the present value, of each selected object from its own.
+- **Select with a frame**: drag over an empty place, with Shift or Cmd/Ctrl to add to the selection.
+- **Local or world handles** (`X`), and **Snap** with your own steps for moving, rotating and scaling. Snapping can be always on; then Shift moves freely.
+- **Files of libraries and of Defold** open in the visual editor, read-only, instead of as a copy of the text. **Defold: Open Library or Builtin File…** finds them.
+- **Cameras** show what they see, and **sounds** can be listened to with their gain, pan and speed.
+- **Meshes** (`.mesh`) are drawn, **cubemaps** have a form, and models use materials with cubemaps and with the light components of Defold 1.14. The preview of a material does, too.
+
 ## 0.32.0
 
 - **Animations of sprites and GUI nodes** play in scenes and in the GUI editor with **Play** (`P`), with the speed, order and start they have in the game.

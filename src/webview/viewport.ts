@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { h } from './dom';
+import { BufferUse, readBuffer, Stream, stripIndex } from '../core/buffer';
+import { Light, lightValues, setLights } from '../core/lights';
+import type { Snapping } from '../core/protocol';
+import { hull, inFrame, Rect, surrounds, touches } from '../core/frame';
 import { BATCHED, Batches, inOrder } from './batch';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
@@ -16,11 +20,11 @@ import { readTexts, SceneText, SceneTexts } from '../core/material';
 import type { View } from '../core/protocol';
 import { isTime } from '../core/look';
 import type { Trials } from './trials';
-import type { ModelMaterial, SceneNode, Shape, Visual } from '../core/scene';
+import type { CameraView, ModelMaterial, SceneNode, Shape, Visual } from '../core/scene';
 import { resizeShape, shapeData, shapeHalf } from '../core/sceneOps';
 import { framePixel, layoutFrame, layoutPie, naturalSize, SpreadTiles, spreadTiles, tileRect, tileUv } from './quads';
 import { Pose, Skinner } from './pose';
-import { glyphGeometry, glyphTexture, glyphTextures, modelGeometry, plain, readShaded, shade, Shaded, shadedGeometry, unfit, unmentioned, Use } from './shade';
+import { glyphGeometry, glyphTexture, glyphTextures, modelGeometry, plain, plainCube, readShaded, shade, Shaded, shadedGeometry, unfit, unmentioned, Use } from './shade';
 import { textMesh } from './text';
 import { regions, Skeleton, skeletonOf } from '../core/spine';
 import { mixOf, variant } from '../core/spineMix';
@@ -68,7 +72,10 @@ interface Callbacks {
   textProblem?(message: string | undefined): void;
   /** The camera moved, or the grid was switched. */
   moved(): void;
+  /** Several objects at once, with a frame around them. */
+  selectAll?(keys: string[], additive: boolean): void;
 }
+
 interface TextSpec {
   g: THREE.Group;
   key: string;
@@ -102,6 +109,7 @@ interface Loaded {
 const ICONS: Record<string, [string, string]> = {
   script: ['S', '#d9a13b'], gui: ['G', '#5b9bd5'], factory: ['F', '#7bb661'], collectionfactory: ['CF', '#7bb661'], collectionproxy: ['P', '#a77bd0'],
   sound: ['♪', '#d0709b'], camera: ['C', '#4fb3bf'], particlefx: ['✦', '#e0733d'], spinemodel: ['Sp', '#e0533d'], model: ['M', '#8a9ba8'], mesh: ['M', '#8a9ba8'],
+  ambient_light: ['☀', '#c9a227'], directional_light: ['☀', '#c9a227'], point_light: ['☀', '#c9a227'], spot_light: ['☀', '#c9a227'],
   acceleration: ['A', '#5b9bd5'], drag: ['D', '#d9a13b'], radial: ['R', '#7bb661'], vortex: ['V', '#a77bd0'],
 };
 const linePoints = (points: number[][]) => new THREE.BufferGeometry().setFromPoints(points.map(p => new THREE.Vector3(p[0], p[1], p[2] ?? 0)));
@@ -115,7 +123,15 @@ const inGui = (o: THREE.Object3D | null): boolean => !!o && ((o.userData.node as
 /** Not the shapes that only cut others, and not what is fully transparent. */
 const canSee = (o: THREE.Object3D) => [(o as THREE.Mesh).material].flat().every(m => !m || (m.colorWrite && m.opacity > 0.01));
 const CHANGE_COLORS: Record<Change, number> = { added: 0x4caf50, removed: 0xef5350, changed: 0xffb300 };
+interface Model {
+  scene: THREE.Object3D;
+  clips: THREE.AnimationClip[];
+  /** Vertex attributes of a `.buffer`. */
+  streams?: string[];
+}
 let fontCount = 0;
+
+const boxCorners = ({ min, max }: THREE.Box3) => (min.z === max.z ? [min.z] : [min.z, max.z]).flatMap(z => [[min.x, min.y], [max.x, min.y], [max.x, max.y], [min.x, max.y]].map(([x, y]) => new THREE.Vector3(x, y, z)));
 
 // Images are uploaded with their color multiplied by alpha, like Defold does. Otherwise the color
 // hidden in transparent pixels, often black, shows as a thin line around every image.
@@ -155,7 +171,9 @@ export class Viewport {
   private flat = 0;
   private groups = new Map<string, THREE.Group>();
   private images = new Map<string, Promise<Loaded>>();
-  private models = new Map<string, Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] }>>();
+  private models = new Map<string, Promise<Model>>();
+  /** Names of the vertex attributes of meshes, by their material. */
+  private streamsOf = new Map<string, string[]>();
   /** Parts of models, prepared for the shaders of the project. */
   private modelParts = new Map<THREE.Object3D, THREE.BufferGeometry>();
   private stillParts = new Map<THREE.Object3D, THREE.BufferGeometry>();
@@ -176,6 +194,11 @@ export class Viewport {
   /** GUI components of a scene, and how far apart their steps are in the order of drawing. */
   private screens: { g: THREE.Group; size: [number, number] }[] = [];
   private gap = 1;
+  private cubemaps = new Map<string, Promise<THREE.Texture>>();
+  private lights: { g: THREE.Group; light: Light }[] = [];
+  /** What the shaders read of the lights. */
+  private lit = lightValues();
+  private cameras: { g: THREE.Group; view: CameraView }[] = [];
   private sizes = new Map<string, [number, number]>();
   /** What a text on an arc covers. */
   private arcs = new Map<string, [number, number, number, number]>();
@@ -199,6 +222,9 @@ export class Viewport {
   private tool: Tool = 'translate';
   private resizing?: { g: THREE.Group; x: number; y: number; corners: THREE.Vector3[]; now: THREE.Vector3[]; shape?: { object: THREE.Object3D; was: Shape; now: Shape } };
   private lastClick?: [number, number];
+  /** The frame that is being drawn to select what is in it, in page pixels. */
+  private marquee?: { from: [number, number]; to: [number, number]; el: HTMLElement; additive: boolean };
+  private snapping: Snapping = {};
   private shown = '';
   readonly = false;
   private skeletons = new Map<string, Promise<Skeleton>>();
@@ -304,8 +330,18 @@ export class Viewport {
       if (e.button === 0 && !this.spaceDown && this.grab(e)) return void (down = undefined);
       down = e.button === 0 && !this.gizmo.axis && !e.altKey && !this.spaceDown ? [e.clientX, e.clientY] : undefined;
     });
-    dom.addEventListener('pointermove', e => this.resizing && this.dragSize(e));
+    dom.addEventListener('pointermove', e => {
+      if (this.resizing) return this.dragSize(e);
+      if (down && !this.marquee && this.cb.selectAll && Math.hypot(e.clientX - down[0], e.clientY - down[1]) >= 4) {
+        this.marquee = { from: down, to: down, el: h('div', { class: 'marquee' }), additive: e.shiftKey || e.metaKey || e.ctrlKey };
+        el.append(this.marquee.el);
+        dom.setPointerCapture(e.pointerId);
+      }
+      if (this.marquee) this.drawMarquee([e.clientX, e.clientY]);
+    });
     dom.addEventListener('pointercancel', () => {
+      this.endMarquee();
+      down = undefined;
       if (!this.resizing) return;
       const { shape } = this.resizing;
       this.resizing = undefined;
@@ -314,11 +350,24 @@ export class Viewport {
     });
     dom.addEventListener('pointerup', e => {
       if (this.resizing) return this.endSize();
+      if (this.marquee) {
+        const { additive } = this.marquee;
+        const keys = this.within(this.marqueeRect());
+        this.endMarquee();
+        down = undefined;
+        return this.cb.selectAll!(keys, additive);
+      }
       if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 4) this.pick(e);
       down = undefined;
     });
     dom.addEventListener('contextmenu', e => e.preventDefault());
     dom.tabIndex = 0;
+    addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !this.marquee) return;
+      e.stopImmediatePropagation();
+      this.endMarquee();
+      down = undefined;
+    }, true);
     const keys = (e: KeyboardEvent) => {
       if (e.code === 'Space' && !(e.target as HTMLElement).closest?.('input,textarea,button,select')) {
         this.spaceDown = e.type === 'keydown';
@@ -354,10 +403,25 @@ export class Viewport {
       RIGHT: this.is3d ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN,
     };
   }
-  private updateSnap(on: boolean) {
-    this.gizmo.setTranslationSnap(on ? this.gridStep() : null);
-    this.gizmo.setRotationSnap(on ? Math.PI / 12 : null);
-    this.gizmo.setScaleSnap(on ? 0.1 : null);
+  /** Whether handles go in steps right now. */
+  private snaps(shift: boolean) {
+    return shift !== !!this.snapping.always;
+  }
+  private moveStep() {
+    return this.snapping.move || this.gridStep();
+  }
+  private updateSnap(shift: boolean) {
+    const on = this.snaps(shift);
+    this.gizmo.setTranslationSnap(on ? this.moveStep() : null);
+    this.gizmo.setRotationSnap(on ? THREE.MathUtils.degToRad(this.snapping.rotate || 15) : null);
+    this.gizmo.setScaleSnap(on ? this.snapping.scale || 0.1 : null);
+  }
+  setSnapping(s: Snapping) {
+    this.snapping = s;
+    this.gizmo.setSpace(s.local ? 'local' : 'world');
+    this.updateSnap(false);
+    this.updateAxes();
+    this.render();
   }
   private applyMode() {
     this.orbit.object = this.camera;
@@ -427,6 +491,8 @@ export class Viewport {
       }
       if (box.isEmpty()) box.expandByPoint(new THREE.Vector3()).expandByPoint(new THREE.Vector3(...(this.screen ?? this.gui.size), 0));
     } else for (const o of targets.length ? targets : [this.content]) this.reach(o, box);
+    // Flat cameras show an area. Others can reach any distance, so their place has to do.
+    for (const c of this.cameras) if (c.view.flat && targets.some(o => o === c.g || this.isInside(c.g, o))) for (const p of this.cameraCorners(c.g, c.view)) box.expandByPoint(p);
     // Emitters are small, and what comes out of them is not.
     if (this.effect && !box.isEmpty()) box.expandByVector(new THREE.Vector3(150, 150, 0));
     if (box.isEmpty() || box.getSize(new THREE.Vector3()).length() < 1e-3) (box.isEmpty() ? box.expandByPoint(new THREE.Vector3()) : box).expandByVector(new THREE.Vector3(300, 200, 0));
@@ -480,6 +546,7 @@ export class Viewport {
       this.updateGrid();
       // Once for all that follows: thousands of objects take a while.
       this.scene.updateMatrixWorld();
+      setLights(this.lit, this.lights.filter(l => this.shownInView(l.g)).map(({ g, light }) => ({ light, matrix: g.matrixWorld.elements })));
       this.updateBoxes();
       this.boxes.updateMatrixWorld();
       // In 3D the order changes with every turn of the camera, and the nodes of a GUI have a place of their own each.
@@ -491,6 +558,9 @@ export class Viewport {
     });
   }
   private gridStep(): number {
+    const own = this.snapping.move;
+    // Lines where things snap to, as long as they are not too close to each other.
+    if (own) return own * 10 ** Math.max(0, Math.ceil(Math.log10((this.worldPerPixel() * 8) / own)));
     return 10 ** Math.ceil(Math.log10(Math.max(1e-4, this.worldPerPixel() * 8)));
   }
   private updateGrid() {
@@ -545,6 +615,8 @@ export class Viewport {
       const [w, h] = this.screen ?? this.gui.size;
       line([[0, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => new THREE.Vector3(x, y, 0)), 0x7a8896, -900);
     }
+    for (const c of this.cameras) if (this.shownInView(c.g)) this.drawCamera(c);
+    for (const l of this.lights) if (this.shownInView(l.g) && this.isChosen(l.g)) this.drawLight(l);
     for (const s of this.screens) if (this.shownInView(s.g)) line(this.screenCorners(s), 0x7a8896, -900);
     const marks = [...Object.entries(this.changes).map(([k, c]) => [k, CHANGE_COLORS[c]] as const), ...this.selection.map(k => [k, 0xffa726] as const)];
     for (const [k, color] of marks) {
@@ -585,6 +657,62 @@ export class Viewport {
     }
   }
 
+  /** The space that a camera sees: both ends, and the lines between them. */
+  private drawCamera({ g, view }: { g: THREE.Group; view: CameraView }) {
+    const at = this.cameraCorners(g, view);
+    const pairs = [0, 1, 2, 3].flatMap(i => [i, (i + 1) % 4, i + 4, ((i + 1) % 4) + 4, i, i + 4]);
+    const chosen = this.isChosen(g);
+    this.outline(pairs.map(i => at[i]), chosen ? 0xffa726 : 0x4fb3bf, chosen ? 1 : 0.6);
+  }
+  private isChosen(g: THREE.Group) {
+    const { key } = g.userData.node as SceneNode;
+    return this.selection.some(k => key === k || key.startsWith(k + '/'));
+  }
+  /** How far a light reaches, and where to. */
+  private drawLight({ g, light }: { g: THREE.Group; light: Light }) {
+    if (light.type === 'ambient') return;
+    const [p, r, s] = [new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3()];
+    g.matrixWorld.decompose(p, r, s);
+    const pairs: THREE.Vector3[] = [];
+    const at = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyQuaternion(r).add(p);
+    const ring = (point: (a: number) => THREE.Vector3) => {
+      for (let i = 0; i < 48; i++) pairs.push(point((i / 24) * Math.PI), point(((i + 1) / 24) * Math.PI));
+    };
+    if (light.type === 'point') {
+      const n = light.range;
+      ring(a => at(Math.cos(a) * n, Math.sin(a) * n, 0));
+      ring(a => at(Math.cos(a) * n, 0, Math.sin(a) * n));
+      ring(a => at(0, Math.cos(a) * n, Math.sin(a) * n));
+    } else if (light.type === 'spot') {
+      const half = (Math.min(180, light.outer) * Math.PI) / 360;
+      const [n, z] = [Math.sin(half) * light.range, -Math.cos(half) * light.range];
+      ring(a => at(Math.cos(a) * n, Math.sin(a) * n, z));
+      for (let i = 0; i < 4; i++) pairs.push(p, at(Math.cos((i * Math.PI) / 2) * n, Math.sin((i * Math.PI) / 2) * n, z));
+    } else {
+      // It has no place and no end: an arrow of the same size at any zoom.
+      const n = this.worldPerPixel() * 70;
+      pairs.push(p, at(0, 0, -n), at(0, 0, -n), at(n / 8, 0, -n * 0.8), at(0, 0, -n), at(-n / 8, 0, -n * 0.8), at(0, 0, -n), at(0, n / 8, -n * 0.8), at(0, 0, -n), at(0, -n / 8, -n * 0.8));
+    }
+    this.outline(pairs, 0xffa726, 1);
+  }
+  /** Lines above everything, from each first point to the second. */
+  private outline(pairs: THREE.Vector3[], color: number, opacity: number) {
+    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pairs), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity })) as unknown as THREE.Box3Helper;
+    lines.renderOrder = OVERLAY - 1;
+    lines.frustumCulled = false;
+    lines.dispose = () => {
+      lines.geometry.dispose();
+      (lines.material as THREE.Material).dispose();
+    };
+    this.boxes.add(lines);
+  }
+  /** Near and far end, four each. The size of an object does not change what its camera sees. */
+  private cameraCorners(g: THREE.Group, view: CameraView): THREE.Vector3[] {
+    const [p, r, s] = [new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3()];
+    g.matrixWorld.decompose(p, r, s);
+    return [view.near, view.far].flatMap(([x, y, z]) => [[-x, -y], [x, -y], [x, y], [-x, y]].map(([a, b]) => new THREE.Vector3(a, b, -z).applyQuaternion(r).add(p)));
+  }
+
   private drawHandles(corners: THREE.Vector3[], matrix: THREE.Matrix4, line: (points: THREE.Vector3[], color: number, order: number) => void) {
     for (const p of this.handlePoints(corners)) {
       const c = p.at.applyMatrix4(matrix);
@@ -619,6 +747,8 @@ export class Viewport {
     this.arcs.clear();
     this.steps.clear();
     this.screens = [];
+    this.cameras = [];
+    this.lights = [];
     // A GUI is in front of the objects. Shapes and icons stay above it.
     const paint = gui?.paint ?? paintTogether(guiScenes(nodes).map(v => v.paint));
     this.gap = gui ? 1 : Math.min(1, 3500 / (paint.length + 1));
@@ -711,7 +841,7 @@ export class Viewport {
   /** Objects with nothing visible get one icon, so that they can be found and clicked. */
   private iconFor(nodes: SceneNode[], parent: THREE.Object3D) {
     const parts = nodes.filter(n => n.kind === 'component');
-    if (!parts.length || parts.some(n => n.visual && n.visual.kind !== 'icon')) return;
+    if (!parts.length || parts.some(n => n.visual && !/^(icon|camera|light)$/.test(n.visual.kind))) return;
     const best = parts.find(n => n.type !== 'script') ?? parts[0];
     const points = new THREE.Points(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3()]), this.icon(best.error ? 'error' : best.type));
     points.renderOrder = 5000;
@@ -818,7 +948,11 @@ export class Viewport {
       this.skeletons.delete(key);
       this.bakes.delete(key);
     }
-    if (changed.any('glb', 'gltf', 'bin')) {
+    for (const [key, p] of this.cubemaps) if (changed.has(key) || key.split('#')[2].split(',').some(side => changed.has(side))) {
+      this.cubemaps.delete(key);
+      p.then(t => this.trash.push(t), () => {});
+    }
+    if (changed.any('glb', 'gltf', 'bin', 'buffer')) {
       // A `.bin` belongs to some model that does not say so here.
       for (const path of this.models.keys()) if (changed.has(path) || changed.any('bin')) this.models.delete(path);
       for (const parts of [this.modelParts, this.stillParts]) {
@@ -906,7 +1040,7 @@ export class Viewport {
         });
         break;
       case 'model':
-        load(Promise.all([this.model(v.mesh), Promise.all(v.materials.map(m => this.modelMaterial(m))), this.clip(v)]), ([source, materials, clip]) => this.addModel(g, source.scene, v, materials, clip));
+        load(Promise.all([this.model(v.mesh, v.buffer), Promise.all(v.materials.map(m => this.modelMaterial(m, v))), this.clip(v)]), ([source, materials, clip]) => this.addModel(g, source.scene, v, materials, clip));
         break;
       case 'label':
         this.addLabel(g, v);
@@ -931,6 +1065,12 @@ export class Viewport {
         g.add(arrow);
         break;
       }
+      case 'light':
+        this.lights.push({ g, light: v.light });
+        break;
+      case 'camera':
+        this.cameras.push({ g, view: v });
+        break;
       case 'shapes':
         for (const s of v.shapes) g.add(this.shape(s, v.trigger ? 0xffca28 : 0x66bb6a));
         break;
@@ -1032,13 +1172,18 @@ export class Viewport {
     return p;
   }
   /** The shaders and images of one material of a model. */
-  private async modelMaterial({ look, textures }: ModelMaterial) {
-    const shaded = this.wears(look) ? await this.program(look!.material, 'model') : undefined;
-    if (!shaded) return { map: textures[0] && (await this.image(textures[0].texture).catch(() => undefined))?.texture };
+  private async modelMaterial({ look, textures }: ModelMaterial, v: Extract<Visual, { kind: 'model' }>) {
+    // The vertices of a `.mesh` have any attributes. Without the file it says why below.
+    const streams = v.buffer && this.wears(look) ? await this.model(v.mesh, v.buffer).then(m => m.streams, () => undefined) : undefined;
+    if (streams) this.streamsOf.set(look!.material, streams);
+    const shaded = this.wears(look) ? await this.program(look!.material, 'model', streams) : undefined;
+    const flat = textures.find(t => !t.sides);
+    if (!shaded) return { map: flat && (await this.image(flat.texture).catch(() => undefined))?.texture };
     if (look!.moves) this.animated = this.moving = true;
     const images = await Promise.all(shaded.shader.samplers.map((name, i) => {
       const t = textures.find(t => t.sampler === name) ?? textures.filter(t => !t.sampler)[i];
       const how = shaded.samplers.find(s => s.name === name);
+      if (shaded.shader.cubes.includes(name)) return t?.sides && this.cubemap(t.texture, t.sides, how).catch(() => undefined);
       return t ? this.image(t.texture, { flip: true, nearest: /^NEAREST/.test(how?.mag ?? ''), wrap: [how?.wrapU ?? '', how?.wrapV ?? ''] }).then(l => l.texture, () => undefined) : undefined;
     }));
     return { shaded, images };
@@ -1070,7 +1215,8 @@ export class Viewport {
       const original = originals[at++] as THREE.Mesh;
       o.userData = { ...o.userData, shared: true };
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
+      const lines = (o as THREE.LineSegments).isLineSegments;
+      if (!mesh.isMesh && !lines) return;
       const skinned = clip && (mesh as THREE.SkinnedMesh).isSkinnedMesh ? (mesh as THREE.SkinnedMesh) : undefined;
       if (skinned) {
         for (const b of skinned.skeleton.bones) bones.add(b.name);
@@ -1079,6 +1225,7 @@ export class Viewport {
       const index = Math.max(0, v.materials.findIndex(m => m.name === (original.material as THREE.Material).name));
       const { map, shaded, images } = materials[index] ?? {};
       if (!shaded) {
+        if (lines) return;
         mesh.material = new THREE.MeshStandardMaterial({ map: map ?? null, color: map ? 0xffffff : 0xb8c0c8, roughness: 0.9, side: THREE.DoubleSide, flatShading: !mesh.geometry.getAttribute('normal') });
         return;
       }
@@ -1088,7 +1235,7 @@ export class Viewport {
       const skinner = skinned && new Skinner(skinned, geometry);
       if (skinner) geometry = skinner.geometry;
       const { look } = v.materials[index];
-      const drawn = this.shaded(shade(shaded, { textures: (_, i) => images?.[i] ?? plain(), blend: 'ALPHA', solid: true, constants: this.trials[look!.material], values: { color: [1, 1, 1, 1], ...look!.values } }), geometry, look!.material);
+      const drawn = this.shaded(shade(shaded, { textures: (s, i) => images?.[i] ?? (shaded.shader.cubes.includes(s) ? plainCube() : plain()), blend: 'ALPHA', solid: true, lights: this.lit, constants: this.trials[look!.material], values: { color: [1, 1, 1, 1], ...look!.values } }), geometry, look!.material, !mesh.isMesh);
       drawn.position.copy(mesh.position);
       drawn.quaternion.copy(mesh.quaternion);
       drawn.scale.copy(mesh.scale);
@@ -1102,13 +1249,69 @@ export class Viewport {
       mesh.removeFromParent();
     }
     g.add(model);
+    // Many meshes get their vertices from a script and are empty until then.
+    if (v.buffer) {
+      const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+      if (!(size.length() > 0)) {
+        const points = new THREE.Points(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3()]), this.icon('mesh'));
+        points.renderOrder = 5000;
+        g.add(points);
+      }
+    }
     if (!clip || !bones.size) return;
     const view = new Pose(model, clip, bones, skins);
     view.update(this.position);
     this.spines.push({ view, bake() {} });
   }
-  private model(path: string): Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] }> {
-    let p = this.models.get(path);
+  /** Vertices of a `.mesh`. */
+  private async buffer(path: string, use: BufferUse): Promise<Model> {
+    const data = await this.cb.bytes(path);
+    if (!data) throw new Error(`Cannot show ${path}`);
+    const { vertices, streams } = readBuffer(new TextDecoder().decode(data));
+    const g = new THREE.BufferGeometry();
+    const find = (name: string) => streams.find(s => s.name === name);
+    const add = (s: Stream | undefined, name = s?.name, size = s?.size ?? 0, change = (v: number) => v) => {
+      if (!s || !name) return;
+      const out = new Float32Array(vertices * size);
+      for (let i = 0; i < vertices; i++) for (let c = 0; c < size; c++) out[i * size + c] = c < s.size ? change(s.data[i * s.size + c]) : 0;
+      g.setAttribute(name, new THREE.BufferAttribute(out, size));
+    };
+    for (const s of streams) add(s);
+    // Clicks and the standard look need these names.
+    if (!find(use.position)) throw new Error(`${path} has no stream "${use.position}"`);
+    add(find(use.position), 'position', 3);
+    if (find(use.normal)) add(find(use.normal), 'normal', 3);
+    const uv = find('texcoord0');
+    if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: vertices }, (_, i) => [uv.data[i * uv.size], 1 - (uv.data[i * uv.size + 1] ?? 0)]).flat(), 2));
+    if (use.primitive === 'strip') g.setIndex(stripIndex(vertices));
+    g.userData.streams = streams.map(s => s.name);
+    const mesh = use.primitive === 'lines' ? new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xb8c0c8 })) : new THREE.Mesh(g, new THREE.MeshStandardMaterial());
+    return { scene: new THREE.Group().add(mesh), clips: [], streams: g.userData.streams as string[] };
+  }
+  /** The six sides of a cubemap. */
+  private cubemap(path: string, sides: string[], how: { min: string; mag: string } | undefined): Promise<THREE.Texture> {
+    const nearest = /^NEAREST/.test(how?.mag ?? '');
+    const key = `${path}#${nearest}#${sides.join()}`;
+    let p = this.cubemaps.get(key);
+    if (!p) {
+      p = Promise.all(sides.map(async side => {
+        const data = side && (await this.cb.bytes(side));
+        if (!data) throw new Error(`${path} needs an image for every side`);
+        return createImageBitmap(new Blob([data as BlobPart]), { premultiplyAlpha: 'premultiply' });
+      })).then(images => {
+        const cube = new THREE.CubeTexture(images);
+        if (nearest) cube.magFilter = THREE.NearestFilter;
+        cube.needsUpdate = true;
+        return cube;
+      });
+      this.cubemaps.set(key, p);
+    }
+    return p;
+  }
+  private model(path: string, buffer?: BufferUse): Promise<Model> {
+    const key = buffer ? `${path}#${Object.values(buffer).join()}` : path;
+    let p = this.models.get(key);
+    if (!p && buffer) this.models.set(key, (p = this.buffer(path, buffer)));
     if (!p) {
       p = this.cb.bytes(path).then(async data => {
         if (!data || !/\.gl(b|tf)$/i.test(path)) throw new Error(`Cannot show ${path}`);
@@ -1195,7 +1398,7 @@ export class Viewport {
     if (!m) return { list: [], problem: 'Its shaders cannot be read. Open the material to see why.' };
     const list = m.constants.filter(c => /^USER$/.test(c.type) && !isTime(c.name) && m.shader.uniforms.some(u => u.name === c.name) && !seen.has(c.name) && seen.add(c.name)).map(({ name, value }) => ({ name, value: value.length ? value : [0, 0, 0, 0] }));
     for (const u of unmentioned(m)) if (!seen.has(u.name) && !isTime(u.name) && seen.add(u.name)) list.push({ name: u.name, value: Array.from({ length: 4 * Math.max(1, u.size) }, () => 0) });
-    return { list, problem: this.unusable.has(path) ? 'The graphics card does not accept its shaders.' : unfit(m, use, true) };
+    return { list, problem: this.unusable.has(path) ? 'The graphics card does not accept its shaders.' : unfit(m, use, true, use === 'model' ? this.streamsOf.get(path) : undefined) };
   }
   tryConstant(path: string, name: string, value: number[] | undefined) {
     const drawn = [...this.made].filter(m => m.userData.path === path);
@@ -1206,12 +1409,12 @@ export class Viewport {
   }
 
   /** The shaders of a material; undefined when they cannot be used here. */
-  private program(path: string, use: Use): Promise<Shaded | undefined> {
+  private program(path: string, use: Use, streams: string[] = []): Promise<Shaded | undefined> {
     const trying = !!this.trials[path];
-    const key = path + (use === 'node' ? '' : '#' + use) + (trying ? '#try' : '');
+    const key = path + (use === 'node' ? '' : '#' + use) + (trying ? '#try' : '') + (streams.length ? '#' + streams.join() : '');
     let p = this.shaders.get(key);
     if (!p) {
-      p = this.cb.program!(path).then(readShaded).then(m => (this.unusable.has(path) || unfit(m, use, trying) ? undefined : m), () => undefined);
+      p = this.cb.program!(path).then(readShaded).then(m => (this.unusable.has(path) || unfit(m, use, trying, streams) ? undefined : m), () => undefined);
       p.then(m => this.ready.set(key, m));
       this.shaders.set(key, p);
     }
@@ -1225,8 +1428,8 @@ export class Viewport {
     if (!this.shaders.has(key)) void this.program(path, use).then(() => generation === this.generation && this.showParticles());
     return null;
   }
-  private shaded(material: THREE.RawShaderMaterial, geometry: THREE.BufferGeometry, path: string) {
-    const mesh = new THREE.Mesh(geometry, material);
+  private shaded(material: THREE.RawShaderMaterial, geometry: THREE.BufferGeometry, path: string, lines = false) {
+    const mesh = lines ? (new THREE.LineSegments(geometry, material) as unknown as THREE.Mesh) : new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     mesh.onBeforeRender = (_r, _s, camera) => {
       this.drawing = path;
@@ -1880,7 +2083,7 @@ export class Viewport {
     if (r.shape) return this.dragShape(e, r.x, r.y, r.shape);
     const p = this.local(e, r.g.matrixWorld);
     if (!p) return;
-    const step = e.shiftKey ? this.gridStep() : 1;
+    const step = this.snaps(e.shiftKey) ? this.moveStep() : 1;
     const v = (r.g.userData.node as SceneNode).visual;
     if (v?.kind === 'emitter') {
       // Emitters grow around their place, a cone from its tip. Circles stay round.
@@ -1910,7 +2113,7 @@ export class Viewport {
     const place = new THREE.Matrix4().compose(new THREE.Vector3(...was.t.p), new THREE.Quaternion(...was.t.r).normalize(), new THREE.Vector3(1, 1, 1));
     const p = this.local(e, r.object.parent!.matrixWorld.clone().multiply(place));
     if (!p) return;
-    const step = e.shiftKey ? this.gridStep() : 10 ** Math.min(0, Math.ceil(Math.log10(this.worldPerPixel())));
+    const step = this.snaps(e.shiftKey) ? this.moveStep() : 10 ** Math.min(0, Math.ceil(Math.log10(this.worldPerPixel())));
     const round = (n: number) => Math.max(step, Math.round(n / step) * step);
     const half = shapeHalf(was);
     const oneSide = e.altKey && was.type === 'box';
@@ -2042,6 +2245,77 @@ export class Viewport {
     this.cb.select(target?.key ?? null, e.shiftKey || e.metaKey || e.ctrlKey);
   }
 
+  // ---- a frame around objects
+
+  private drawMarquee(to: [number, number]) {
+    const m = this.marquee!;
+    m.to = to;
+    const r = this.canvas.getBoundingClientRect();
+    const [l, t] = [Math.min(m.from[0], to[0]) - r.left, Math.min(m.from[1], to[1]) - r.top];
+    Object.assign(m.el.style, { left: `${l}px`, top: `${t}px`, width: `${Math.abs(to[0] - m.from[0])}px`, height: `${Math.abs(to[1] - m.from[1])}px` });
+  }
+  private endMarquee() {
+    this.marquee?.el.remove();
+    this.marquee = undefined;
+  }
+  /** Left, bottom, right, top on the screen, from -1 to 1. */
+  private marqueeRect(): Rect {
+    const { from, to } = this.marquee!;
+    const r = this.canvas.getBoundingClientRect();
+    const x = [from[0], to[0]].map(v => ((v - r.left) / r.width) * 2 - 1).sort((a, b) => a - b);
+    const y = [from[1], to[1]].map(v => 1 - ((v - r.top) / r.height) * 2).sort((a, b) => a - b);
+    return [x[0], y[0], x[1], y[1]];
+  }
+  /** The outline of points on the screen; undefined when a part is behind the camera. */
+  private onScreen(points: THREE.Vector3[], matrix: THREE.Matrix4): number[][] | undefined {
+    const out: number[][] = [];
+    for (const point of points) {
+      const p = point.clone().applyMatrix4(matrix).applyMatrix4(this.camera.matrixWorldInverse);
+      if (this.is3d && p.z > -this.persp.near) return undefined;
+      p.applyMatrix4(this.camera.projectionMatrix);
+      out.push([p.x, p.y]);
+    }
+    return hull(out);
+  }
+  /** What a frame touches. Something that surrounds the whole frame, such as a background, is not meant. */
+  private within(rect: Rect): string[] {
+    const found = new Set<string>();
+    this.scene.updateMatrixWorld();
+    const hit = (outline: number[][] | undefined) => !!outline && touches(outline, rect) && !surrounds(outline, rect);
+    if (this.gui) {
+      for (const [key, g] of this.groups) {
+        const node = g.userData.node as SceneNode;
+        const v = node.visual;
+        if (v?.kind !== 'gui' || !node.path || !this.shownInView(g) || (!this.steps.has(key) && v.shape !== 'icon')) continue;
+        const corners = v.shape === 'icon' ? [new THREE.Vector3()] : this.corners(key);
+        if (corners && hit(this.onScreen(corners, g.matrixWorld))) found.add(this.templateFor(node).key);
+      }
+      return [...found];
+    }
+    const walk = (o: THREE.Object3D, owner?: SceneNode) => {
+      if (!o.visible) return;
+      const node = o.userData.node as SceneNode | undefined;
+      // Objects are taken as a whole; in a game object file the components are the objects.
+      if (node?.path && (node.kind !== 'component' || !owner)) owner = node;
+      const screen = this.screens.find(s => s.g === o);
+      if (screen) {
+        const outline = this.onScreen(this.screenCorners(screen), new THREE.Matrix4());
+        // Its nodes are not looked at: a frame on top of a GUI is about what is below.
+        if (owner && outline && inFrame(outline, rect)) found.add(owner.key);
+        return;
+      }
+      const { geometry } = o as THREE.Mesh;
+      if (owner && geometry && !found.has(owner.key) && canSee(o)) {
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        const box = geometry.boundingBox;
+        if (box && !box.isEmpty() && hit(this.onScreen(boxCorners(box), o.matrixWorld))) found.add(owner.key);
+      }
+      for (const c of o.children) walk(c, owner);
+    };
+    walk(this.content);
+    return [...found];
+  }
+
   private movable(): [string, THREE.Group][] {
     // A child already moves with its selected parent.
     return this.selection.flatMap((k): [string, THREE.Group][] => {
@@ -2081,7 +2355,8 @@ export class Viewport {
     const main = this.gizmo.object;
     const { mode } = this.gizmo;
     // Round to what the eye can tell apart at this zoom, to keep files tidy.
-    const step = 10 ** Math.min(0, Math.ceil(Math.log10(this.worldPerPixel())));
+    // A step of one's own can be finer than that.
+    const step = this.snapping.move ? 0.001 : 10 ** Math.min(0, Math.ceil(Math.log10(this.worldPerPixel())));
     const tidy = (n: number, s: number) => Number((Math.round(n / s) * s).toFixed(6));
     for (const [, g] of mode === 'translate' ? this.movable() : main ? [['', main] as const] : []) {
       const node = g.userData.node as SceneNode;

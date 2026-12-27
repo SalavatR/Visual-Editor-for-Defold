@@ -1,4 +1,5 @@
 import { applyOps, Path } from '../core/edit';
+import { common } from '../core/common';
 import { componentTarget, describe, describeInside } from '../core/properties';
 import * as atlas from '../core/atlas';
 import * as tp from '../core/tpatlas';
@@ -8,7 +9,7 @@ import { flipbooksOf } from '../core/flipbook';
 import { buildGui, describeGuiNode, flatten } from '../core/gui';
 import * as gui from '../core/guiOps';
 import { buildMaterial, MaterialPreview, FontJob, fontJob, SceneText, ShaderJob, textJob, TextJob } from '../core/material';
-import type { SpineRequest, ToHost, ToWebview } from '../core/protocol';
+import type { Snapping, SpineRequest, ToHost, ToWebview } from '../core/protocol';
 import type { PackJob } from '../core/packed';
 import * as fx from '../core/particles';
 import { Resources } from '../core/resources';
@@ -44,6 +45,8 @@ export interface SessionHost {
   /** The app manifest form of the Defold editor, after a change if one is given. */
   manifest?(text: string, change?: { id: string; value: string }): Promise<ManifestForm>;
   particles?(run: fx.ParticleRun): Promise<Uint8Array>;
+  /** Remembered for the project, not in its files. */
+  snapping?: { get(): Snapping | undefined; set(s: Snapping): void };
 }
 
 let clipboard: ops.Clip = [];
@@ -55,7 +58,7 @@ let sessions = 0;
 export class EditorSession {
   private rootType: string;
   private root: Message = parse('');
-  private selection: Path[] = [];
+  selection: Path[] = [];
   private inside?: Inside;
   private queue: Promise<unknown> = Promise.resolve();
   private refreshing = 0;
@@ -67,7 +70,7 @@ export class EditorSession {
   nodes: SceneNode[] = [];
   onScene?: () => void;
 
-  constructor(private host: SessionHost, private res: Resources, private resource: string, private ext: string, private readonly = false) {
+  constructor(private host: SessionHost, private res: Resources, private resource: string, private ext: string, private readonly: boolean | 'archive' = false) {
     this.rootType = ROOT_TYPES[ext];
   }
 
@@ -336,13 +339,14 @@ export class EditorSession {
       return [];
     }
     if (this.isGui && this.selection.length) {
-      const [path] = this.selection;
-      const node = this.selection.length === 1 ? (await this.flat(this.root)).find(n => n.id === path[1]) : undefined;
-      this.host.post({ type: 'properties', sections: node ? [await describeGuiNode(this.res, this.root, node, this.layout)] : [] });
+      const flat = new Map((await this.flat(this.root)).map(n => [n.id, n]));
+      const nodes = this.selection.flatMap(p => flat.get(String(p[1])) ?? []);
+      const each = await Promise.all(nodes.map(async n => [await describeGuiNode(this.res, this.root, n, this.layout)]));
+      this.host.post({ type: 'properties', sections: each.length > 1 ? common(each) : each[0] ?? [] });
       return [];
     }
     const path = this.isScene && !this.isGui ? this.selection : [[]];
-    const sections = this.inside ? await describeInside(this.res, this.root, this.rootType, this.inside) : path.length === 1 ? await describe(this.res, this.root, this.rootType, path[0]) : [];
+    const sections = this.inside ? await describeInside(this.res, this.root, this.rootType, this.inside) : path.length === 1 ? await describe(this.res, this.root, this.rootType, path[0]) : common(await Promise.all(path.map(p => describe(this.res, this.root, this.rootType, p))));
     // Hundreds of entries that belong to tiles are shown on the tiles.
     if (this.isTiles) for (const s of sections) s.fields = s.fields.filter(f => !f.name.startsWith('convex_hull'));
     const marks = this.isScene ? [] : markForm(sections);
@@ -361,16 +365,18 @@ export class EditorSession {
   private async process(m: ToHost): Promise<void> {
     const text = this.host.getText();
     const type = this.rootType;
-    const looks = ['ready', 'select', 'open', 'copy'].includes(m.type) || (m.type === 'layout' && m.action === 'show');
-    if (this.readonly && !looks) throw new Error('This is an older version of the file and cannot be changed');
+    const looks = ['ready', 'select', 'open', 'copy', 'snapping'].includes(m.type) || (m.type === 'layout' && m.action === 'show');
+    if (this.readonly && !looks) throw new Error(this.readonly === 'archive' ? 'This file belongs to a library or to Defold and cannot be changed' : 'This is an older version of the file and cannot be changed');
     if (this.broken && !looks) throw new Error('Fix the syntax error in the file first');
     if (this.isGui && (await this.processGui(m, text))) return;
     if (this.isAtlas && (await this.processAtlas(m, text))) return;
     if (this.isParticles && (await this.processParticles(m, text))) return;
     switch (m.type) {
       case 'ready':
-        this.host.post({ type: 'init', mode: this.isScene ? 'scene' : this.isAtlas ? 'atlas' : this.isSpine || this.isModel ? 'spine' : this.isTiles ? 'tiles' : this.isSettings ? 'settings' : 'form', ext: this.ext, embeddable: Object.keys(EMBEDDABLE), ...(this.readonly && { readonly: true }) });
+        this.host.post({ type: 'init', mode: this.isScene ? 'scene' : this.isAtlas ? 'atlas' : this.isSpine || this.isModel ? 'spine' : this.isTiles ? 'tiles' : this.isSettings ? 'settings' : 'form', ext: this.ext, embeddable: Object.keys(EMBEDDABLE), snapping: this.host.snapping?.get(), ...(this.readonly === 'archive' && { archive: true }), ...(this.readonly && { readonly: true }) });
         return this.refresh();
+      case 'snapping':
+        return this.host.snapping?.set(m.snapping);
       case 'select':
         this.selection = m.paths;
         this.inside = m.inside;
@@ -431,7 +437,7 @@ export class EditorSession {
       case 'tileAnimation':
         return this.change(addTileAnimation(text, m.from, m.to));
       case 'scriptProperty':
-        return this.change(ops.setScriptProperty(text, type, m.path, m.componentId, m.prop, m.value, m.instance));
+        return this.change([m, ...(m.also ?? [])].reduce((t, o) => ops.setScriptProperty(t, type, o.path, m.componentId, m.prop, o.value, m.instance), text));
       case 'addShape':
         return this.change(ops.addShape(text, type, m.path, m.shape));
       case 'setting': {
@@ -530,7 +536,7 @@ export class EditorSession {
         await this.change(fx.resizeEmitter(text, m.path, m.size));
         return true;
       case 'curve':
-        await this.change(fx.setCurve(text, m.path, m.list, m.key, m.points, m.spread));
+        await this.change([m, ...(m.also ?? [])].reduce((t, o) => fx.setCurve(t, o.path, m.list, m.key, o.points, o.spread), text));
         return true;
       case 'rename':
         return insert({ text: fx.renameEmitter(text, m.path, m.id), paths: [m.path] });

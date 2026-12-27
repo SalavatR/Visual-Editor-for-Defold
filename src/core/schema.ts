@@ -90,6 +90,7 @@ export const ROOT_TYPES: Record<string, string> = {
   camera: 'dmGamesysDDF.CameraDesc',
   model: 'dmModelDDF.ModelDesc',
   mesh: 'dmMeshDDF.MeshDesc',
+  cubemap: 'dmGraphics.Cubemap',
   material: 'dmRenderDDF.MaterialDesc',
   font: 'dmRenderDDF.FontDesc',
   particlefx: 'dmParticleDDF.ParticleFX',
@@ -124,6 +125,7 @@ export const EMBEDDABLE: Record<string, string> = {
 export const COMPONENT_EXTS = [
   'script', 'gui', 'sprite', 'label', 'collisionobject', 'factory', 'collectionfactory', 'collectionproxy', 'sound', 'camera',
   'model', 'mesh', 'tilemap', 'tilegrid', 'particlefx', 'spinemodel', 'rivemodel',
+  'ambient_light', 'directional_light', 'point_light', 'spot_light',
 ];
 
 const IMAGES = ['png', 'jpg', 'jpeg', 'webp'];
@@ -152,6 +154,7 @@ const RESOURCE_EXTS: Record<string, string[]> = {
   mesh: MODELS,
   skeleton: MODELS,
   animations: [...MODELS, 'animationset'],
+  ...Object.fromEntries(['right', 'left', 'top', 'bottom', 'front', 'back'].map(side => [`dmGraphics.Cubemap.${side}`, IMAGES])),
   collision: IMAGES,
   collision_shape: ['convexshape', 'tilemap', 'tilegrid'],
   sound: ['wav', 'ogg', 'opus'],

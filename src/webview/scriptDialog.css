@@ -1,0 +1,30 @@
+body { margin: 0; padding: 0; color: var(--vscode-foreground); font: var(--vscode-font-size) var(--vscode-font-family); }
+.dialog { display: flex; flex-direction: column; box-sizing: border-box; max-width: 760px; margin: 0 auto; padding: 24px; gap: 16px; }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; padding-top: 8px; }
+.vertical, .horizontal { display: flex; min-width: 0; }
+.vertical { flex-direction: column; }
+.horizontal { align-items: center; }
+.grid { display: grid; align-items: center; }
+.scroll { overflow: auto; max-height: 70vh; }
+.grow { flex: 1; min-width: 0; }
+.vertical > .grow { flex-basis: auto; }
+h1, h2, h3, h4, h5, h6, p { margin: 0; font-weight: 600; }
+p, .label { font-weight: normal; }
+.nowrap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hint { color: var(--vscode-descriptionForeground); }
+.warning { color: var(--vscode-editorWarning-foreground); }
+.error { color: var(--vscode-errorForeground); }
+.override { color: var(--vscode-textLink-foreground); }
+input:not([type=checkbox]), select { box-sizing: border-box; width: 100%; padding: 4px 6px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); font: inherit; }
+:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.has-warning { border-color: var(--vscode-inputValidation-warningBorder) !important; }
+.has-error { border-color: var(--vscode-inputValidation-errorBorder) !important; }
+button { padding: 5px 12px; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 0; border-radius: 2px; font: inherit; cursor: pointer; white-space: nowrap; }
+button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+button.default, .tabbar button.on { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+:disabled { opacity: .5; cursor: default; }
+label.check { display: inline-flex; align-items: center; gap: 6px; }
+hr { width: 100%; border: 0; border-top: 1px solid var(--vscode-panel-border); }
+hr.vertical { width: 0; align-self: stretch; border-top: 0; border-left: 1px solid var(--vscode-panel-border); }
+.tabbar { display: flex; gap: 4px; margin-bottom: 8px; }
+img { object-fit: contain; max-width: 100%; }

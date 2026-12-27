@@ -164,12 +164,15 @@ const scalarOrKey = (m: Message | undefined) => {
 };
 
 /** Changes a curve and touches only the numbers that differ. */
-export function setCurve(text: string, path: Path, list: string, key: string, points: CurvePoint[], spread?: number): string {
+/** Without `points` only the spread changes. */
+export function setCurve(text: string, path: Path, list: string, key: string, given: CurvePoint[] | undefined, spread?: number): string {
   const at = resolve(parse(text.replace(/\r\n/g, '\n')), FX, path);
   if (!at) throw new Error('The selected object is no longer in the file');
   const float = (n: number) => formatFloat(Number(n.toFixed(6)) + 0);
   const body = (p: CurvePoint) => ['x', 'y', 't_x', 't_y'].map((n, i) => `${n}: ${float(p[i])}\n`).join('');
   const index = all(at.msg, list).findIndex(p => scalarOrKey(p.msg) === key);
+  const known = index < 0 ? [] : pointsOf(all(at.msg, list)[index].msg);
+  const points: CurvePoint[] = given ?? (known.length ? known : [[0, 0, 1, 0]]);
   if (index < 0)
     return applyOp(text, FX, { op: 'add', path, name: list, body: `key: ${key}\n${points.map(p => `points {\n${body(p).replace(/^/gm, '  ').trimEnd()}\n}\n`).join('')}${spread ? `spread: ${float(spread)}\n` : ''}` });
   const old = all(at.msg, list)[index].msg!;

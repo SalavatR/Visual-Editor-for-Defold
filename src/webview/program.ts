@@ -5,6 +5,8 @@ export interface Uniform {
   name: string;
   type: number;
   size: number;
+  /** With the names and numbers of its blocks. */
+  full: string;
   at: WebGLUniformLocation;
 }
 const short = (name: string) => name.replace(/\[0\]$/, '').replace(/^.*\./, '');
@@ -34,7 +36,7 @@ export class Program {
       if (!at) continue;
       const plain = [gl.FLOAT, gl.FLOAT_VEC2, gl.FLOAT_VEC3, gl.FLOAT_VEC4, gl.FLOAT_MAT2, gl.FLOAT_MAT3, gl.FLOAT_MAT4].includes(u.type as never);
       const texture = [gl.SAMPLER_2D, gl.UNSIGNED_INT_SAMPLER_2D, gl.INT_SAMPLER_2D, gl.SAMPLER_CUBE, gl.SAMPLER_3D, gl.SAMPLER_2D_ARRAY, gl.SAMPLER_2D_SHADOW].includes(u.type as never);
-      if (plain || texture) (texture ? this.samplers : this.uniforms).push({ name: short(u.name), type: u.type, size: u.size, at });
+      if (plain || texture) (texture ? this.samplers : this.uniforms).push({ name: short(u.name), type: u.type, size: u.size, full: u.name, at });
     }
     for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_ATTRIBUTES); i++) {
       const a = gl.getActiveAttrib(p, i)!;
