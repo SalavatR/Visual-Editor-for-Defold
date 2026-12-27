@@ -178,6 +178,10 @@ The project is read when you ask, nothing is indexed in the background.
 
 ![Build errors](screenshots/31-build-errors.webp)
 
+| Warnings and errors from `print` | An error of the engine and a `pprint` table | A place opened from the output |
+| --- | --- | --- |
+| ![Prints that stand out in the Defold output](screenshots/33-log-prints.webp) | ![An error with its stack trace](screenshots/34-log-errors.webp) | ![The line that a click in the output opened](screenshots/35-log-link.webp) |
+
 **On a phone**: start a debug build of the game there (or the Defold dev app) in the same network, then run **Defold: Build and Run on Phone or Another Device…** and enter its address. The game restarts with your project and takes saved files like one on this computer. Built files are only given to that device. The system may ask whether VS Code may accept connections: allow it.
 
 ![Run on a phone](screenshots/32-run-on-phone.webp)
