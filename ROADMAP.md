@@ -14,7 +14,7 @@ Known gaps:
 
 ## 2. GUI editor
 Done. Known gaps:
-- The markup of font styles is not used, and `font.runtime_generation` of Defold 1.14.0 is not read.
+- Labels and GUI texts in scenes are drawn without markup and without their **Style**; only the font preview follows them. Waves and shakes stand still there. `font.runtime_generation` of Defold 1.14.0 is not read.
 - On another screen size nodes cannot be moved with the mouse. The layout is chosen by the shape of the screen only, not by its density.
 - Copied nodes do not take their layout overrides along.
 
@@ -27,7 +27,7 @@ Done for scenes and GUI: old on the left, new on the right, each with the files 
 - Particle effects are done, with a time line and size handles. Not yet: every place in a scene that uses the same file plays in step, and an edit gives a new random pattern
 - Atlas editor is done, with the packed pages. `.tpatlas` (TexturePacker) opens in it, too. The packed pages can be shown after the compression of a texture profile (BasisU, ASTC and uncompressed formats; compressors of extensions cannot be shown). Not yet: a visual view of a `.tpinfo` alone
 - Tile sources and tile maps are done
-- Done: font and material previews with Defold's own shader compiler and text layout. Not yet: the markup of font styles
+- Done: font and material previews with Defold's own shader compiler and text layout, and the markup and styles of rich text
 
 ## 4. Project
 - Setup page (done): downloading Defold is tested with small stand-ins for a release, not yet on Windows and Linux. Downloaded versions are not removed by themselves

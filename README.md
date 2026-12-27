@@ -168,7 +168,7 @@ The project is read when you ask, nothing is indexed in the background.
 
 **Previews of fonts and materials**
 
-- `.font`: type any text and see it as in the game, with outline and shadow. Characters that are missing from the font are listed.
+- `.font`: type any text and see it as in the game, with outline and shadow. Characters that are missing from the font are listed. With Defold 1.14 tags such as `<color=#ff8800>`, `<size=1.5em>`, `<ul>` or `<gradient top=#ffcc00 bottom=#ff0000>` work as in the game, **Style** shows the text in a style of the font, and a mistake in a tag is explained. Moving effects stand still.
 - `.material`: the real shaders on a quad, floor, cube or sphere. Saving or typing in a `.vp`, `.fp` or `.glsl` updates the picture; mistakes are shown with their file and line.
 - Values that scripts set in the game can be tried out under **Try other constants**. The file does not change.
 

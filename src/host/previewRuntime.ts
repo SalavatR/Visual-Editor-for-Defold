@@ -80,8 +80,8 @@ export class PreviewRuntime extends JavaHelper {
     return p;
   }
   text(job: TextJob): Promise<Uint8Array> {
-    const { path, description, font, image, imagePath, text, width, scale, colors } = job;
-    return this.lines(this.request(['text', path, description, font, imagePath, image ?? new Uint8Array(), text, { float: width }, { float: scale }, ...colors.flat().map(float => ({ float }))]));
+    const { path, description, font, image, imagePath, text, width, scale, colors, style, markup, effects } = job;
+    return this.lines(this.request(['text', path, description, font, imagePath, image ?? new Uint8Array(), text, { float: width }, { float: scale }, ...colors.flat().map(float => ({ float })), style, { int: markup ? 1 : 0 }, { int: effects ? 1 : 0 }]));
   }
   /** All texts of a scene in one font. */
   texts(job: FontJob, items: SceneText[]): Promise<Uint8Array> {

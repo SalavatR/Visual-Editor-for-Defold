@@ -32,6 +32,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 /**
  * Prepares previews with the tools of the installed Defold: shaders for WebGL, and text the way
@@ -39,7 +40,8 @@ import java.util.Set;
  *
  * Request: id, result file, then `shader`, path, source, `vp` or `fp`, number of atlas pages,
  * or `text`, font file path, font description, font file, image path, image, text, width, scale,
- * and twelve floats for the colors of face, outline and shadow,
+ * twelve floats for the colors of face, outline and shadow, name of the style that the text starts
+ * with, 1 if the text has markup, and 1 if the shaders draw gradients,
  * or `texts`, font file path, font description, font file, image path, image, number of texts, and
  * for each: text, width, height, leading, tracking, font size, 1 to break lines, horizontal and
  * vertical alignment, and the colors.
@@ -94,7 +96,9 @@ public class PreviewBridge {
                         float width = in.readFloat();
                         float scale = in.readFloat();
                         float[][] colors = colors(in);
-                        Files.write(Path.of(out), layout(path, source, font, imagePath, image, text, width, scale, colors));
+                        String style = text(in);
+                        boolean markup = in.readInt() == 1, effects = in.readInt() == 1;
+                        Files.write(Path.of(out), layout(path, source, font, imagePath, image, text, width, scale, colors, style, markup, effects));
                     }
                 }
             } catch (Throwable e) {
@@ -208,6 +212,18 @@ public class PreviewBridge {
             FontRenderer.Properties.class.getField("arcAngle");
             return true;
         } catch (NoSuchFieldException e) {
+            return false;
+        }
+    }
+    /** Rich text came with Defold 1.14. */
+    private static final boolean MARKUP = knowsMarkup();
+
+    private static boolean knowsMarkup() {
+        try {
+            FontRenderer.class.getMethod("setMarkup", String.class);
+            FontRenderer.Properties.class.getField("useGpuEffects");
+            return true;
+        } catch (ReflectiveOperationException e) {
             return false;
         }
     }
@@ -396,7 +412,7 @@ public class PreviewBridge {
     }
 
     /** One text of the font preview, with the numbers shown below it. */
-    private static byte[] layout(String path, String description, byte[] font, String imagePath, byte[] image, String text, float width, float scale, float[][] colors) throws Exception {
+    private static byte[] layout(String path, String description, byte[] font, String imagePath, byte[] image, String text, float width, float scale, float[][] colors, String style, boolean markup, boolean effects) throws Exception {
         Font f = open(path, description, font, imagePath, image);
         FontDesc desc = f.desc;
         Set<Integer> known = f.known;
@@ -406,19 +422,37 @@ public class PreviewBridge {
             for (var g : compile(desc.toBuilder().setAllChars(false).setCharacters(text.isEmpty() ? " " : text).build(), font, imagePath, image).glyphBank.getGlyphsList()) known.add((int) g.getCharacter());
         }
         StringBuilder missing = new StringBuilder();
-        String shown = filter(text, known, missing);
+        String shown = null, problem = "";
+        if (markup && MARKUP) {
+            FontRenderer.MarkupParseResult parsed = FontRenderer.parseMarkup(text);
+            if (parsed.error == null) {
+                filter(new String(parsed.document.text, 0, parsed.document.text.length), known, missing);
+                shown = missing.length() == 0 ? text : FontRenderer.filterMarkup(text, IntStream.concat(IntStream.of('\n', '\r', 0x200b), known.stream().mapToInt(c -> c)).distinct().toArray());
+                // The game leaves them out, too.
+                String look = desc.getStylesList().stream().filter(d -> d.getName().equals(style)).map(d -> d.getMarkup()).findFirst().orElse("");
+                for (String layer : new String[] {"outline", "shadow"})
+                    if ((f.p.layerMask & (layer.equals("outline") ? 2 : 4)) == 0 && (look.contains("<" + layer) || Arrays.stream(parsed.document.nodes).anyMatch(n -> layer.equals(n.tag))))
+                        problem += (problem.isEmpty() ? "" : "\n") + "<" + layer + "> is not drawn, because " + (path.toLowerCase().endsWith(".fnt") ? "bitmap fonts from .fnt files do not support it." : "this font has no " + layer + ". It needs the render mode Multi Layer, and " + (layer.equals("outline") ? "an outline width and alpha." : "a shadow alpha."));
+            } else problem = parsed.error.message;
+        }
+        // Without markup, and with a mistake in it, the text is shown as it is written.
+        boolean plain = shown == null;
+        if (plain) shown = filter(text, known, missing);
         try (FontRenderer renderer = f.renderer) {
             FontRenderer.Properties q = properties(desc, colors);
             q.lineBreak = width > 0;
             q.width = width > 0 ? width : Float.MAX_VALUE;
             q.leading = 1;
             q.sdfScale = scale;
+            q.baseStyle = MurmurHash.hash64(style);
+            if (MARKUP) q.useGpuEffects = effects;
             renderer.setProperties(q);
-            FontRenderer.Layout size = renderer.measure(shown, q.lineBreak, q.width, 1, 0);
+            FontRenderer.Layout size = plain ? renderer.measure(shown, q.lineBreak, q.width, 1, 0) : renderer.measureMarkup(shown, q.lineBreak, q.width, 1, 0);
             q.height = size.maxAscent;
             renderer.setProperties(q);
             renderer.beginBatch();
-            renderer.setText(shown);
+            if (plain) renderer.setText(shown);
+            else renderer.setMarkup(shown);
             renderer.generateTexture(0);
             FontRenderer.VertexBufferRequirements need = renderer.getVertexBufferRequirements();
             byte[] v = vertices(renderer, need);
@@ -432,6 +466,21 @@ public class PreviewBridge {
             out.write(m);
             out.write(v);
             textures(out, renderer, f.vector);
+            // Gradients, for the shaders.
+            FontRenderer.Texture gradients = MARKUP && effects ? renderer.getEffectTexture() : null;
+            byte[] pixels = gradients == null ? new byte[0] : bytes(gradients.pixels);
+            for (int n : pixels.length == 0 ? new int[] {0, 0, 0, 0, 4, 0} : new int[] {0, 0, gradients.width, gradients.height, gradients.channels, pixels.length}) out.writeInt(n);
+            out.write(pixels);
+            byte[] p = problem.getBytes(StandardCharsets.UTF_8);
+            out.writeInt(p.length);
+            out.write(p);
+            List<String> styles = MARKUP ? FontStyles.compileStyles(desc).stream().map(CompiledStyle::getName).toList() : List.of();
+            out.writeInt(styles.size());
+            for (String s : styles) {
+                byte[] name = s.getBytes(StandardCharsets.UTF_8);
+                out.writeInt(name.length);
+                out.write(name);
+            }
             return result.toByteArray();
         }
     }

@@ -89,8 +89,8 @@ async function press(what) {
     await send('Input.insertText', { text: '0' });
     return shot('trial');
   }
-  if (what === 'pose' || what === 'clip' || what === 'compression' || what.startsWith('seek ')) {
-    // Chooses an animation in a scene, plays or moves the one of a model, or compresses a packed atlas.
+  if (what === 'pose' || what === 'clip' || what === 'compression' || what === 'style' || what.startsWith('seek ')) {
+    // Chooses an animation in a scene, plays or moves the one of a model, compresses a packed atlas, or chooses the style of a font.
     const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(t => t.type === 'iframe' && /^vscode-webview:/.test(t.url));
     for (const t of pages) {
       const ws = new WebSocket(t.webSocketDebuggerUrl);
@@ -103,6 +103,12 @@ async function press(what) {
         const what = ${JSON.stringify(what)};
         const clock = () => d.querySelector('.clock')?.textContent;
         if (what === 'compression') return [...d.querySelectorAll('button')].find(b => b.textContent === 'Compression')?.click(), 'compression';
+        if (what === 'style') {
+          const s = d.querySelector('[aria-label=Style]');
+          s.value = 'title';
+          s.dispatchEvent(new W.Event('change'));
+          return s.value;
+        }
         if (what === 'clip') return d.querySelector('.play').click(), d.querySelector('.play').textContent + ' ' + clock();
         if (what !== 'pose') {
           const i = d.querySelector('.timeline input');
@@ -196,6 +202,11 @@ async function press(what) {
     return console.log(`TEST linked ${list.length} materials, failed:`, failed);
   }
   if (what === 'start') {
+    // The explorer takes a moment to show the field for the name.
+    const ready = () => evaluate(`!!document.activeElement?.closest('.explorer-item-edited')`);
+    let there = false;
+    for (let i = 0; i < 100 && !(there = await ready()); i++) await new Promise(r => setTimeout(r, 100));
+    if (!there) console.log('TEST no field for the name, focus is on', await evaluate('document.activeElement.tagName + "." + document.activeElement.className'));
     await send('Input.insertText', { text: 'start' });
     return key('Enter', 'Enter', 13);
   }
@@ -268,7 +279,7 @@ child.stderr.on('data', show);
 const timer = setTimeout(() => {
   console.log('TEST timed out');
   process.kill(-child.pid, 'SIGKILL');
-}, 240000);
+}, 400000);
 child.on('close', status => {
   clearTimeout(timer);
   rmSync(dir, { recursive: true, force: true, maxRetries: 3 });

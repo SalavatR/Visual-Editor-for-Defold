@@ -139,7 +139,7 @@ let onSpine: ((s: SpineScene) => void) | undefined;
 let onTiles: ((t: Tiles) => void) | undefined;
 let onHulls: ((hulls: number[][], problem?: string) => void) | undefined;
 let onSettings: ((f: SettingsForm) => void) | undefined;
-let onMaterial: ((m: MaterialPreview, characters?: string) => void) | undefined;
+let onMaterial: ((m: MaterialPreview, characters?: string, richText?: boolean) => void) | undefined;
 let onFocus: ((key: string | undefined, lead: boolean, layout: string | undefined) => void) | undefined;
 let onForget: ((changed: Changed) => void) | undefined;
 
@@ -175,7 +175,7 @@ function startForm(readonly: boolean, ext: string) {
     let el: HTMLElement;
     if (ext === 'font') {
       const view = new FontPreview({ text: layText, remember }, { ...state.preview } as FontState);
-      onMaterial = (m, characters) => view.update(m, characters ?? '');
+      onMaterial = (m, characters, richText) => view.update(m, characters ?? '', richText !== false);
       el = view.el;
     } else {
       const view = new MaterialView({ bytes, pick, remember }, { ...state.preview } as MaterialState);
@@ -759,7 +759,7 @@ addEventListener('message', (e: MessageEvent<ToWebview>) => {
       return m.mode === 'scene' ? startScene(m.ext, m.embeddable, !!m.readonly, m.snapping ?? {}) : m.mode === 'atlas' ? startAtlas(!!m.readonly) : m.mode === 'spine' ? startSpine(!!m.readonly) : m.mode === 'tiles' ? startTiles(!!m.readonly, m.ext) : m.mode === 'settings' ? startSettings(!!m.readonly) : startForm(!!m.readonly, m.ext);
     case 'scene': return onScene?.(m.nodes, m.gui, m.particles, m.flipbooks);
     case 'atlas': return onAtlas?.(m.atlas);
-    case 'material': return onMaterial?.(m.material, m.characters);
+    case 'material': return onMaterial?.(m.material, m.characters, m.richText);
     case 'settings': return onSettings?.(m.form);
     case 'busy': return onBusy?.(m.text);
     case 'spineScene': return onSpine?.(m.scene);

@@ -8,7 +8,7 @@ import { addTileAnimation, buildTileMap, buildTileSource, HullJob, hullJob, pain
 import { flipbooksOf } from '../core/flipbook';
 import { buildGui, describeGuiNode, flatten } from '../core/gui';
 import * as gui from '../core/guiOps';
-import { buildMaterial, MaterialPreview, FontJob, fontJob, SceneText, ShaderJob, textJob, TextJob } from '../core/material';
+import { buildMaterial, MaterialPreview, FontJob, fontJob, richText, SceneText, ShaderJob, textJob, TextJob } from '../core/material';
 import type { Snapping, SpineRequest, ToHost, ToWebview } from '../core/protocol';
 import { PackJob, readPacked } from '../core/packed';
 import { CompressJob, listProfiles } from '../core/textures';
@@ -248,7 +248,8 @@ export class EditorSession {
     const path = font ? str(this.root, 'material') : '';
     const failed = (e: unknown): MaterialPreview => ({ vertex: { path, error: (e as Error).message }, fragment: { path }, constants: [], samplers: [], attributes: [], pages: 0, world: true });
     const material = await (async () => buildMaterial(this.res, font ? await this.res.message(path) : this.root, j => preview.shader(j)))().catch(failed);
-    if (ticket === this.refreshing) this.host.post({ type: 'material', material, ...(font && { characters: str(this.root, 'characters') }) });
+    const rich = font && (await richText(this.res));
+    if (ticket === this.refreshing) this.host.post({ type: 'material', material, ...(font && { characters: str(this.root, 'characters'), richText: rich }) });
   }
 
   private versions: Record<string, LibraryVersion> = {};

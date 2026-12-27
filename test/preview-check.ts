@@ -36,8 +36,8 @@ void (async () => {
       for (const path of (await source.list(['font'])).filter(own)) {
         try {
           const at = Date.now();
-          const job = await textJob(res, await res.message(path), { text: 'Quick fox, 123!\nЭхо 日本', width: 0, scale: 1, colors: [[1, 1, 1, 1], [0, 0, 0, 1], [0, 0, 0, 1]] });
-          const { vertices, textures, ...t } = readText(await runtime.text(job));
+          const job = await textJob(res, await res.message(path), { text: 'Quick <color=#ff0000>fox</color>, 123!\nЭхо 日本', width: 0, scale: 1, colors: [[1, 1, 1, 1], [0, 0, 0, 1], [0, 0, 0, 1]], style: 'default', markup: true, effects: true });
+          const { vertices, textures, effects, ...t } = readText(await runtime.text(job));
           console.log(' ', path, JSON.stringify(t), textures.map(x => `${x.x},${x.y} ${x.w}x${x.h}x${x.channels}=${x.pixels.length}`).join(' '), vertices.length, Date.now() - at + ' ms');
         } catch (e) {
           console.log(' ', path, 'FAILED', (e as Error).message);

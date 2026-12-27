@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildMaterial, placeError, resolvePath, shaderSource, textJob } from '../src/core/material';
+import { buildMaterial, placeError, resolvePath, shaderSource, richText, textJob } from '../src/core/material';
 import { Resources } from '../src/core/resources';
 import { parse } from '../src/core/textproto';
 
@@ -44,8 +44,18 @@ test('a material is read with its constants and samplers', async () => {
 });
 
 test('a bitmap font brings its image', async () => {
-  const r = { text: 'a', width: 0, scale: 1, colors: [] };
+  const r = { text: 'a', width: 0, scale: 1, colors: [], style: 'default', markup: true, effects: true };
   const job = await textJob(res, parse('font: "/f/bitmap.fnt"\nmaterial: "/m"\n'), r);
   assert.deepEqual([job.imagePath, job.image?.length], ['/f/bitmap.png', 5]);
   await assert.rejects(textJob(res, parse('font: ""\n'), r), /No font file/);
+});
+
+test('markup is followed unless the app manifest leaves it out', async () => {
+  const files: Record<string, string> = { '/game.project': '[native_extension]\napp_manifest = /own.appmanifest\n' };
+  const rich = () => richText(new Resources({ readBytes: async () => undefined, readText: async p => files[p] }));
+  assert.equal(await rich(), true);
+  files['/own.appmanifest'] = 'platforms:\n  arm64-ios:\n    context:\n      libs: ["font_richtext"]\n';
+  assert.equal(await rich(), true);
+  files['/own.appmanifest'] = 'platforms:\n  arm64-ios:\n    context:\n      excludeLibs: ["font_richtext"]\n      libs: ["font_richtext_null"]\n';
+  assert.equal(await rich(), false);
 });

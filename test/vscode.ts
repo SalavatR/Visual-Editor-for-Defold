@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { isAbsolute, join } from 'node:path';
 import * as vscode from 'vscode';
+import { readText } from '../src/core/material';
 
 const until = async (what: string, ok: () => boolean, tries = 200) => {
   for (let i = 0; i < tries; i++) {
@@ -73,7 +74,8 @@ async function references(api: Api, uri: vscode.Uri, project: string) {
   await new Promise(r => setTimeout(r, 500));
   let begin = Date.now();
   console.log('TEST press start');
-  await until('the moved scene is open', () => visual('/start/main.collection'), 400);
+  // 8 seconds on an idle computer, a minute on a busy one.
+  await until('the moved scene is open', () => visual('/start/main.collection'), 1200);
   await until('the changed files are saved', () => dirty() === 0, 200);
   console.log('TEST moved with many users in', Date.now() - begin, 'ms');
   assert.equal(await onDisk('start/main.collection'), sceneBefore.replaceAll('/main/', '/start/'));
@@ -91,7 +93,7 @@ async function references(api: Api, uri: vscode.Uri, project: string) {
   await new Promise(r => setTimeout(r, 300));
   begin = Date.now();
   console.log('TEST press undomove');
-  await until('undo of the move', () => visual('/main/main.collection'), 400);
+  await until('undo of the move', () => visual('/main/main.collection'), 1200);
   await until('the files are saved after undo', () => dirty() === 0, 200);
   await until('undo leaves no tabs open', () => tabCount() === 1);
   console.log('TEST undone in', Date.now() - begin, 'ms');
@@ -520,6 +522,18 @@ async function previews(api: Api, project: string) {
   await until('the text', () => api.sent.some(m => m.type === 'text' && m.data?.length > 5000));
   console.log('TEST shot font');
   await new Promise(r => setTimeout(r, 4500));
+  // A style of the font.
+  await write('rich.font', 'font: "/builtins/fonts/vera_mo_bd.ttf"\nmaterial: "/builtins/fonts/font-df.material"\nsize: 40\noutput_format: TYPE_DISTANCE_FIELD\nstyles {\n  name: "title"\n  markup: "<gradient top=#ffdd00 bottom=#ff2200><outline color=#000000 size=2>"\n}\nstyles {\n  name: "note"\n  markup: "<ul>"\n}\ncharacters: " !0123456789.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"\n');
+  await open('look/rich.font');
+  await until('the text with styles', () => api.sent.some(m => m.type === 'text' && m.data?.length > 5000));
+  const last = () => readText(api.sent.filter(m => m.type === 'text' && m.data).at(-1)!.data);
+  assert.equal(last().problem, '');
+  console.log('TEST press style');
+  await until('the style', () => last().problem !== '');
+  const rich = last();
+  assert.ok(rich.styles.includes('title') && rich.styles.includes('note'), rich.styles.join());
+  assert.ok(rich.effects.pixels.length > 0);
+  assert.match(rich.problem, /^<outline> is not drawn/);
   console.log('TEST ok: font preview');
   // The same shaders and fonts in a scene and in a GUI.
   const v = (name: string, x: number, y: number, z = 0) => `  ${name} {\n    x: ${x}\n    y: ${y}\n    z: ${z}\n  }\n`;

@@ -137,7 +137,7 @@ export type ToWebview =
   /** A line above a form; empty to take it away. */
   | { type: 'busy'; text: string }
   /** For a material, and for a font with its own material and the characters it has. */
-  | { type: 'material'; material: MaterialPreview; characters?: string }
+  | { type: 'material'; material: MaterialPreview; characters?: string; richText?: boolean }
   /** This editor shows one side of a comparison; null when the other side is gone. */
   | { type: 'compare'; changes: Record<string, Change> | null }
   | { type: 'peer'; view?: View; selection?: string[] }

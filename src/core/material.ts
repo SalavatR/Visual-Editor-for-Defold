@@ -1,5 +1,5 @@
 // What the previews of .material and .font need from the project.
-import type { Resources } from './resources';
+import { projectValue, Resources } from './resources';
 import { all, get, Message, num, rawOf, str } from './textproto';
 
 export interface ShaderJob {
@@ -24,6 +24,12 @@ export interface TextJob {
   scale: number;
   /** Face, outline, shadow. */
   colors: number[][];
+  /** Named style of the font that the text starts with. */
+  style: string;
+  /** Whether tags such as `<color=#ff0000>` are followed. */
+  markup: boolean;
+  /** Whether the shaders of the font draw gradients. */
+  effects: boolean;
 }
 /** A text of a scene, in the box of its node. */
 export interface SceneText {
@@ -41,7 +47,7 @@ export interface SceneText {
   colors: number[][];
 }
 export type FontJob = Pick<TextJob, 'path' | 'description' | 'font' | 'imagePath' | 'image'>;
-export type TextRequest = Pick<TextJob, 'text' | 'width' | 'scale' | 'colors'>;
+export type TextRequest = Pick<TextJob, 'text' | 'width' | 'scale' | 'colors' | 'style' | 'markup' | 'effects'>;
 
 export interface Stage {
   path: string;
@@ -134,6 +140,11 @@ export async function buildMaterial(res: Resources, root: Message, compile: (job
   };
 }
 
+/** Whether the engine follows markup in texts. It does unless the app manifest leaves that out. */
+export async function richText(res: Resources): Promise<boolean> {
+  const manifest = await projectValue(res, 'native_extension', 'app_manifest');
+  return !/\bfont_richtext_null\b/.test((manifest && (await res.source.readText(manifest))) || '');
+}
 export async function textJob(res: Resources, root: Message, r: TextRequest): Promise<TextJob> {
   return { ...r, ...(await fontJob(res, root)) };
 }
@@ -168,21 +179,30 @@ function reader(data: Uint8Array) {
   const f = () => v.getFloat32((at += 4) - 4);
   const i = () => v.getInt32((at += 4) - 4);
   const block = (n: number) => data.slice(at, (at += n));
-  const textures = () => Array.from({ length: i() }, (): FontTexture => {
+  const texture = (): FontTexture => {
     const [x, y, w, h, channels, n] = [i(), i(), i(), i(), i(), i()];
     return { x, y, w, h, channels, pixels: block(n) };
-  });
-  return { f, i, block, textures, text: () => new TextDecoder().decode(block(i())) };
+  };
+  const textures = () => Array.from({ length: i() }, texture);
+  return { f, i, block, texture, textures, text: () => new TextDecoder().decode(block(i())) };
 }
 
 /** Reads the answer of the preview helper. */
 export function readText(data: Uint8Array) {
-  const { f, i, block, textures, text } = reader(data);
+  const { f, i, block, texture, textures, text } = reader(data);
   const [width, height, ascent, descent, size] = [f(), f(), f(), f(), f()];
   const [lines, glyphs, isVector, cacheWidth, cacheHeight, count, bytes] = [i(), i(), i(), i(), i(), i(), i()];
   const missing = text();
   const vertices = block(bytes);
-  return { width, height, ascent, descent, size, lines, glyphs, vector: isVector === 1, cacheWidth, cacheHeight, count, stride: count ? bytes / count : 0, missing, vertices, textures: textures() };
+  const images = textures();
+  return {
+    width, height, ascent, descent, size, lines, glyphs, vector: isVector === 1, cacheWidth, cacheHeight, count, stride: count ? bytes / count : 0, missing, vertices, textures: images,
+    /** Gradients, for the shaders. */
+    effects: texture(),
+    /** A mistake in the markup. */
+    problem: text(),
+    styles: Array.from({ length: i() }, text),
+  };
 }
 export type TextLayout = ReturnType<typeof readText>;
 

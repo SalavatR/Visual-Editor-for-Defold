@@ -8,6 +8,7 @@ export interface FontState {
   zoom?: number;
   back?: string;
   colors?: string[];
+  style?: string;
 }
 interface Host {
   text(r: TextRequest): Promise<Uint8Array>;
@@ -32,6 +33,10 @@ export class FontPreview {
   /** Show every character instead of the text. */
   private all = false;
   private characters = '';
+  /** The engine of this project follows markup. */
+  private rich = true;
+  private styles = h('select', { 'aria-label': 'Style' });
+  private styleLabel = h('label', { hidden: true, title: 'The style of the font that the text starts with, as labels and GUI texts choose one' }, 'Style', this.styles);
   private wide = 0;
 
   constructor(private host: Host, private state: FontState) {
@@ -47,7 +52,7 @@ export class FontPreview {
       if (again) this.later();
     };
     const color = (label: string, value: string, set: (v: string) => void) => h('label', {}, label, h('input', { type: 'color', value, oninput: (e: Event) => set((e.target as HTMLInputElement).value) }));
-    const text = h('textarea', { rows: 3, spellcheck: false, 'aria-label': 'Text to show', oninput: () => change({ text: text.value }) });
+    const text = h('textarea', { rows: 3, spellcheck: false, 'aria-label': 'Text to show', title: 'Tags such as <color=#ff8800>…</color>, <size=1.5em>, <ul>, <outline color=#000000 size=2> or <gradient top=#ffcc00 bottom=#ff0000> work as in the game', oninput: () => change({ text: text.value }) });
     text.value = state.text ?? SAMPLE;
     this.box = h('div', { class: 'preview-box' }, canvas);
     this.box.style.background = state.back;
@@ -57,16 +62,18 @@ export class FontPreview {
       text.disabled = this.all;
       void this.load();
     } }, 'All characters');
+    this.styles.onchange = () => change({ style: this.styles.value });
     this.el = h('div', { class: 'preview' },
       h('div', { class: 'preview-bar' },
         h('label', {}, 'Zoom', h('select', { onchange: (e: Event) => change({ zoom: Number((e.target as HTMLSelectElement).value) }) }, ...[0.5, 1, 2, 4, 8].map(z => h('option', { value: String(z), selected: z === (state.zoom ?? 1) }, `${z * 100}%`)))),
         ...['Face', 'Outline', 'Shadow'].map((l, i) => color(l, colors[i], v => change({ colors: colors.map((c, n) => (n === i ? (colors[i] = v) : c)) }))),
-        color('Background', state.back, v => change({ back: v }, false)), all),
+        color('Background', state.back, v => change({ back: v }, false)), this.styleLabel, all),
       text, this.box, this.problems, this.facts);
     new ResizeObserver(() => this.box.clientWidth !== this.wide && ((this.wide = this.box.clientWidth), this.later())).observe(this.box);
   }
 
-  update(material: MaterialPreview, characters: string) {
+  update(material: MaterialPreview, characters: string, rich: boolean) {
+    this.rich = rich;
     this.material = material;
     this.characters = characters;
     this.link();
@@ -109,11 +116,23 @@ export class FontPreview {
       text = lines.join('\n');
     }
     try {
-      const layout = readText(await this.host.text({ text, width: this.all ? 0 : Math.max(20, (this.box.clientWidth - 30) / zoom), scale: zoom * devicePixelRatio, colors: this.state.colors!.map(rgba) }));
+      const layout = readText(await this.host.text({ text, width: this.all ? 0 : Math.max(20, (this.box.clientWidth - 30) / zoom), scale: zoom * devicePixelRatio, colors: this.state.colors!.map(rgba),
+        style: this.rich ? (this.state.style ?? 'default') : 'default', markup: this.rich && !this.all, effects: !!this.program?.samplers.some(s => s.name === 'font_effects') }));
       if (ticket !== this.ticket) return;
       this.layout = layout;
-      if (this.program) this.report('');
+      if (this.program) this.report(layout.problem);
+      const { styles } = layout;
+      const style = this.state.style ?? 'default';
+      if (style !== 'default' && this.rich && styles.length && !styles.includes(style)) {
+        // It was renamed or removed.
+        this.state.style = undefined;
+        return void this.load();
+      }
+      this.styles.replaceChildren(...styles.map(value => h('option', { value }, value)));
+      this.styles.value = style;
+      this.styleLabel.hidden = !this.rich || styles.length < 2;
       this.facts.textContent = [
+        !this.rich && !this.all && /<\/?[a-z]+/.test(text) && 'Rich text is turned off in the app manifest of this project, so tags are shown as text.',
         layout.missing && `Not in this font: ${layout.missing}`,
         `Line height ${round(layout.ascent + layout.descent)}, ${round(layout.ascent)} above the baseline. ${layout.glyphs.toLocaleString('en')} glyphs, texture ${layout.cacheWidth} × ${layout.cacheHeight}.`,
       ].filter(Boolean).join('\n');
@@ -161,7 +180,7 @@ export class FontPreview {
       applySampler(gl, this.material!.samplers.find(o => o.name === s.name));
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       const index = s.name === 'curve_texture' ? 1 : s.name === 'band_texture' ? 2 : s.name === 'font_effects' ? 3 : 0;
-      const image = t.textures[index];
+      const image = index === 3 ? t.effects : t.textures[index];
       const aligned = image && image.pixels.slice().buffer;
       if (index === 0 && image) {
         const [inside, format] = { 1: [gl.R8, gl.RED], 3: [gl.RGB8, gl.RGB] }[image.channels] ?? [gl.RGBA8, gl.RGBA];
@@ -169,8 +188,9 @@ export class FontPreview {
         if (image.pixels.length) gl.texSubImage2D(gl.TEXTURE_2D, 0, image.x, image.y, image.w, image.h, format, gl.UNSIGNED_BYTE, image.pixels);
       } else if (index === 1 && image?.pixels.length) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, image.w, image.h, 0, gl.RGBA, gl.HALF_FLOAT, new Uint16Array(aligned));
       else if (index === 2 && image?.pixels.length) gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32UI, image.w, image.h, 0, gl.RED_INTEGER, gl.UNSIGNED_INT, new Uint32Array(aligned));
+      else if (index === 3 && image?.pixels.length) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, image.w, image.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, image.pixels);
       else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
-      if (index === 1 || index === 2) for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST);
+      if (index) for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.NEAREST);
       gl.uniform1i(s.at, unit);
     });
     const buffer = gl.createBuffer();
