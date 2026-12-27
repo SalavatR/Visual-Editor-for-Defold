@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Defold is no longer downloaded by the extension**: **Defold: Setup** opens its releases on GitHub instead, and you install it yourself. It is noticed when you come back to VS Code. Versions that were downloaded before still work.
+
 ## 0.33.0
 
 - **Defold Kit is recommended** for code completion and debugging, which this extension leaves to it. It is offered once, and **Defold: Setup** has a button to install it. Nothing is installed without your click.

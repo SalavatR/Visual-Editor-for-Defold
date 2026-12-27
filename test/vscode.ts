@@ -1026,6 +1026,24 @@ async function setup(api: Api, project: string) {
   console.log('TEST shot setup');
   await new Promise(r => setTimeout(r, 3500));
 
+  // Without Defold, and after it was installed by hand: open editors get it without a choice.
+  const inner = page as any;
+  const { changed } = inner.c;
+  let told = 0;
+  inner.c.changed = (root?: string) => (told++, changed(root));
+  inner.list = () => [];
+  await page.refresh();
+  assert.deepEqual([page.state.defolds, page.install(project), told], [[], undefined, 0]);
+  console.log('TEST shot setup-none');
+  await new Promise(r => setTimeout(r, 3500));
+  delete inner.list;
+  await page.refresh();
+  await page.refresh();
+  assert.ok(page.state.defolds.length > 0);
+  assert.equal(told, 1);
+  inner.c.changed = changed;
+  console.log('TEST ok: Defold installed in the meantime');
+
   // Another one, only for this project.
   const other = join(project, '../other');
   const from = page.state.defolds[0].dir;

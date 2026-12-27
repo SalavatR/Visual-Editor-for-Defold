@@ -1,15 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { AddressInfo } from 'node:net';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { dependenciesOf, layeredDependencies } from '../src/core/settings';
 import { findDefold, listDefolds } from '../src/host/defold';
-import { downloadDefold, latestDefold } from '../src/host/download';
 
 /** The parts of an installed Defold that are looked at. */
 function fake(dir: string, version: string, channel = 'stable') {
@@ -43,57 +39,6 @@ test('every Defold is found, the usual one first', () => {
     assert.equal(findDefold(own)?.version, '1.2.3');
     assert.equal(findDefold(join(dir, 'gone')), undefined);
   } finally {
-    rmSync(dir, { recursive: true });
-  }
-});
-
-test('a release is verified and unpacked, or leaves nothing behind', async () => {
-  const dir = temp();
-  fake(join(dir, 'src/Defold'), '1.14.2');
-  fake(join(dir, 'app/Defold.app'), '1.14.2');
-  execFileSync('tar', ['-czf', join(dir, 'Defold-x86_64-linux.tar.gz'), '-C', join(dir, 'src'), 'Defold']);
-  const kinds = ['linux x64'];
-  if (process.platform === 'darwin') {
-    execFileSync('hdiutil', ['create', '-quiet', '-fs', 'HFS+', '-srcfolder', join(dir, 'app'), join(dir, 'Defold-arm64-macos.dmg')]);
-    kinds.push('darwin arm64');
-  }
-  let damaged = false;
-  const assets = () => readdirSync(dir).filter(n => /^Defold-/.test(n)).map(name => {
-    const data = readFileSync(join(dir, name));
-    return { name, size: data.length, digest: 'sha256:' + createHash('sha256').update(damaged ? 'x' : data).digest('hex'), browser_download_url: `${base}/${name}` };
-  });
-  let stall = false;
-  const server = createServer((q, r) => {
-    if (q.url === '/latest') return void r.end(JSON.stringify({ tag_name: '1.14.2', assets: assets() }));
-    const data = readFileSync(join(dir, q.url!));
-    if (stall) return void r.write(data.subarray(0, 100));
-    r.end(data);
-  });
-  await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const downloads = join(dir, 'downloads');
-  const signal = new AbortController().signal;
-  try {
-    for (const system of kinds) {
-      const offer = await latestDefold({ url: base + '/latest', system });
-      assert.equal(offer.version, '1.14.2');
-      let last = 0;
-      const found = await downloadDefold(offer, downloads, { signal, progress: n => (last = n) });
-      assert.deepEqual([found.dir, found.version, last], [join(downloads, '1.14.2'), '1.14.2', offer.size]);
-      assert.deepEqual(readdirSync(downloads), ['1.14.2']);
-    }
-    await assert.rejects(latestDefold({ url: base + '/latest', system: 'sunos sparc' }), /no Defold for this kind/);
-    rmSync(downloads, { recursive: true });
-    damaged = true;
-    const bad = await latestDefold({ url: base + '/latest', system: 'linux x64' });
-    await assert.rejects(downloadDefold(bad, downloads, { signal, progress: () => {} }), /damaged/);
-    stall = true;
-    const stop = new AbortController();
-    await assert.rejects(downloadDefold(bad, downloads, { signal: stop.signal, progress: () => stop.abort() }), /^Error: Cancelled$/);
-    assert.deepEqual(readdirSync(downloads), []);
-  } finally {
-    server.closeAllConnections();
-    server.close();
     rmSync(dir, { recursive: true });
   }
 });

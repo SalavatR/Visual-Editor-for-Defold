@@ -30,7 +30,7 @@ Done for scenes and GUI: old on the left, new on the right, each with the files 
 - Done: font and material previews with Defold's own shader compiler and text layout, and the markup and styles of rich text
 
 ## 4. Project
-- Setup page (done): downloading Defold is tested with small stand-ins for a release, not yet on Windows and Linux. Downloaded versions are not removed by themselves
+- Setup page (done): Defold is downloaded and installed by hand, from its releases on GitHub. Versions that the extension downloaded up to 0.33 are still found, and not removed by themselves
 - Done: `game.project` form, fetching libraries, new files and new projects from templates, checking libraries for newer versions
 - References (done): paths in `.json` files are left alone on purpose, because configs differ between projects (decided on 2026-12-24). Not yet: names of renamed images in scripts and skeletons (they are listed), and glTF buffers next to the model
 - Translations (done): a page for `.po`, JSON, Lua and CSV that only shows. Not yet: editing texts in it, whether a text fits its GUI node, texts written in code or a `.gui` without any translation, and texts found missing while the game runs

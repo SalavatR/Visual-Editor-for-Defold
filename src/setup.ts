@@ -5,7 +5,6 @@ import { dirname, join } from 'node:path';
 import { settingsFiles } from './builds';
 import { addSet, BUILDS, filePath, Layer, parseBuilds, resolveSet, setsFromMakefile } from './core/builds';
 import { DefoldInstall, findDefold, listDefolds, readInstall } from './host/defold';
-import { downloadDefold, latestDefold } from './host/download';
 import type { ProjectSource } from './host/project';
 
 interface Context {
@@ -38,10 +37,13 @@ export interface SetupState {
   visual: boolean;
   /** Defold Kit is installed and enabled. */
   kit: boolean;
-  busy?: string;
+  /** Where an app goes on this system is not where a folder goes. */
+  mac: boolean;
 }
-type Message = { type: 'use'; dir: string } | { type: 'visual'; on: boolean } | { type: 'layers'; list: string[] } | { type: 'set'; name: string } | { type: 'addLayers' | 'saveSet' | 'editSets' | 'importSets' | 'copyBob' | 'ready' | 'browse' | 'download' | 'fetch' | 'page' | 'kit' | 'showKit' };
+type Message = { type: 'use'; dir: string } | { type: 'visual'; on: boolean } | { type: 'layers'; list: string[] } | { type: 'set'; name: string } | { type: 'addLayers' | 'saveSet' | 'editSets' | 'importSets' | 'copyBob' | 'ready' | 'browse' | 'fetch' | 'releases' | 'kit' | 'showKit' };
 
+/** The newest stable release. The page links to all others. */
+const RELEASES = 'https://github.com/defold/defold/releases/latest';
 const CHOICES = 'defoldOf';
 const FOUND = 'defoldFolders';
 const LAYERS = 'buildSettings';
@@ -53,12 +55,12 @@ const KIT_OFFERED = 'defoldKitOffered';
 const WRITTEN = '/build/defold-studio-settings/';
 type Store = { now: string[]; recent: string[][]; set?: string };
 const name = (path: string) => path.replace(/^\/(?:game\.project\.)?/, '');
-const MB = (n: number) => `${Math.round(n / 1e6)} MB`;
 
 export class Setup implements vscode.Disposable {
   private panel?: vscode.WebviewPanel;
   private root?: string;
-  private busy?: string;
+  /** No Defold was there when it was last looked for. */
+  private missing = false;
   private item = vscode.window.createStatusBarItem('visualEditorForDefold.version', vscode.StatusBarAlignment.Right, 50);
   private all: vscode.Disposable;
   private chosen = new vscode.EventEmitter<void>();
@@ -92,6 +94,8 @@ export class Setup implements vscode.Disposable {
       }),
       vscode.extensions.onDidChange(() => void this.refresh()),
       vscode.window.tabGroups.onDidChangeTabs(() => void this.status()),
+      // Defold may have been installed in the meantime.
+      vscode.window.onDidChangeWindowState(e => e.focused && (this.panel?.visible || this.missing) && void this.refresh()),
       vscode.workspace.onDidChangeConfiguration(e => {
         if (e.affectsConfiguration('visualEditorForDefold.editorPath')) this.c.changed();
         if (e.affectsConfiguration('visualEditorForDefold.editorPath') || e.affectsConfiguration('workbench.editorAssociations')) void this.refresh();
@@ -105,6 +109,7 @@ export class Setup implements vscode.Disposable {
 
   // ---- which Defold
 
+  /** Earlier versions of this extension downloaded Defold to this folder. */
   private get downloads() {
     return join(this.c.extension.globalStorageUri.fsPath, 'defold');
   }
@@ -123,6 +128,7 @@ export class Setup implements vscode.Disposable {
     const { globalState } = this.c.extension;
     if (!readInstall(dir)) throw new Error('There is no Defold in this folder any more');
     await globalState.update(CHOICES, { ...globalState.get<Record<string, string>>(CHOICES, {}), [root]: dir });
+    this.missing = false;
     this.c.changed(root);
   }
 
@@ -314,6 +320,9 @@ export class Setup implements vscode.Disposable {
     const root = this.c.activeRoot() ?? this.root ?? (this.root = await this.onlyRoot());
     if (!root) return this.item.hide();
     const defold = this.install(root);
+    const appeared = this.missing && !!defold;
+    this.missing = !defold;
+    if (appeared) this.c.changed();
     const set = this.current(root);
     const label = this.label(root);
     const count = this.stores[root]?.now.length ?? 0;
@@ -371,7 +380,7 @@ export class Setup implements vscode.Disposable {
       spine: plugin ? 'ready' : urls.some(u => /spine/i.test(u)) ? 'missing' : 'none',
       visual: this.isVisual(root),
       kit: this.hasKit(),
-      ...(this.busy && { busy: this.busy }),
+      mac: process.platform === 'darwin',
     };
     void this.panel?.webview.postMessage(this.state);
   }
@@ -393,10 +402,9 @@ export class Setup implements vscode.Disposable {
       }
       else if (m.type === 'visual') await this.setVisual(root, m.on);
       else if (m.type === 'fetch') await this.c.fetch(root);
-      else if (m.type === 'page') await vscode.env.openExternal(vscode.Uri.parse('https://defold.com/download/'));
+      else if (m.type === 'releases') await vscode.env.openExternal(vscode.Uri.parse(RELEASES));
       else if (m.type === 'kit' || m.type === 'showKit') await this.openKit(m.type === 'kit');
       else if (m.type === 'browse') await this.browse(root);
-      else if (m.type === 'download') await this.download(root);
     } catch (e) {
       void vscode.window.showErrorMessage((e as Error).message);
     }
@@ -412,45 +420,6 @@ export class Setup implements vscode.Disposable {
     const { globalState } = this.c.extension;
     await globalState.update(FOUND, [...new Set([...globalState.get<string[]>(FOUND, []), found.dir])].filter(existsSync));
     await this.use(root, found.dir);
-  }
-
-  private async download(root: string) {
-    if (this.busy) return;
-    const work = async <T>(text: string, job: () => Promise<T>) => {
-      this.busy = text;
-      void this.refresh();
-      try {
-        return await job();
-      } finally {
-        this.busy = undefined;
-      }
-    };
-    const offer = await work('Asking for the latest version…', () => latestDefold());
-    // Nothing is loaded before the user has seen what and how much.
-    const yes = await vscode.window.showInformationMessage(`Download Defold ${offer.version}?`, {
-      modal: true, detail: `${MB(offer.size)} from ${new URL(offer.url).host}, the official release. It takes about 350 MB after unpacking and goes to the storage of this extension:\n${this.downloads}`,
-    }, 'Download');
-    if (!yes) return;
-    const found = await work(`Downloading Defold ${offer.version}…`, async () => vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Defold ${offer.version}`, cancellable: true }, async (bar, token) => {
-      const stop = new AbortController();
-      token.onCancellationRequested(() => stop.abort());
-      let shown = 0;
-      return downloadDefold(offer, this.downloads, {
-        signal: stop.signal,
-        progress: (done, what) => {
-          const percent = Math.floor((done / offer.size) * 100);
-          if (what === 'unpack') bar.report({ message: 'unpacking' });
-          else if (percent > shown) {
-            bar.report({ message: `${MB(done)} of ${MB(offer.size)}`, increment: percent - shown });
-            shown = percent;
-          }
-        },
-      });
-    })).catch((e: Error) => {
-      if (e.message !== 'Cancelled') throw e;
-      return undefined;
-    });
-    if (found) await this.use(root, found.dir);
   }
 }
 
@@ -507,8 +476,9 @@ function client() {
       ...(s.wrongPath ? [h('p', { className: 'no' }, `There is no Defold at the path in the setting visualEditorForDefold.editorPath: ${s.wrongPath}`)] : []),
       ...(s.defolds.length
         ? s.defolds.map((d, i) => h('label', {}, h('input', { type: 'radio', name: 'defold', id: `defold${i}`, checked: d.used, onchange: () => api.postMessage({ type: 'use', dir: d.dir }) }), h('span', {}, `Defold ${d.version}${d.channel && d.channel !== 'stable' ? ` (${d.channel})` : ''}`, h('small', {}, d.dir))))
-        : [h('p', {}, 'No Defold was found on this computer. You can edit scenes and GUI without it, but not build, or see everything as in the game.')]),
-      h('div', {}, button(s.busy ?? 'Download Latest…', { type: 'download' }, !s.defolds.length, !!s.busy), button('Choose Another…', { type: 'browse' }), s.defolds.length ? null : button('Open defold.com', { type: 'page' })),
+        : [h('p', {}, 'No Defold was found on this computer. You can edit scenes and GUI without it, but not build, or see everything as in the game.'),
+          h('p', {}, s.mac ? 'Download the .dmg file for your Mac from the releases on GitHub, open it and drag Defold into Applications. Then come back here: it is found by itself.' : 'Download the file for your system from the releases on GitHub and unpack it. Then press Choose Another… and select the Defold folder. In your home folder it is found by itself.')]),
+      h('div', {}, button('Defold Releases on GitHub', { type: 'releases' }, !s.defolds.length), button('Choose Another…', { type: 'browse' })),
       h('h2', {}, 'Build settings'),
       ...(s.sets ? [h('label', { htmlFor: 'set' }, 'Set ', Object.assign(h('select', { id: 'set', onchange: (e: Event) => api.postMessage({ type: 'set', name: (e.target as HTMLSelectElement).value }) },
         h('option', { value: '', selected: !s.set }, 'Your own choice'), ...[...s.sets, ...(s.set && !s.sets.includes(s.set) ? [s.set] : [])].map(n => h('option', { value: n, selected: n === s.set }, n)))))] : []),
