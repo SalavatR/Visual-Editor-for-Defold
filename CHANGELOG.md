@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.30.1
 
 - The extension has an icon, and links to its source and its issues.
 - The README says how to install it from the Visual Studio Marketplace and from Open VSX.
