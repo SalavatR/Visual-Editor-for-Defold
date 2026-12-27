@@ -5,6 +5,7 @@ import type { SceneNode } from '../core/scene';
 import type { Flipbook } from '../core/flipbook';
 import type { Section } from '../core/properties';
 import type { Atlas } from '../core/atlas';
+import type { CompressChoice } from '../core/textures';
 import { AtlasView } from './atlas';
 import type { Tiles } from '../core/tiles';
 import { TileState, TileView } from './tiles';
@@ -100,6 +101,16 @@ const pack = () =>
   new Promise<Uint8Array>((done, fail) => {
     waitingPoses.set(++picks, { done, fail });
     post({ type: 'pack', id: picks });
+  });
+const profiles = () =>
+  new Promise<Uint8Array>((done, fail) => {
+    waitingPoses.set(++picks, { done, fail });
+    post({ type: 'profiles', id: picks });
+  });
+const compress = (choice: CompressChoice) =>
+  new Promise<Uint8Array>((done, fail) => {
+    waitingPoses.set(++picks, { done, fail });
+    post({ type: 'compress', id: picks, choice });
   });
 const pick = (exts: string[]) =>
   new Promise<string | null>(done => {
@@ -234,7 +245,7 @@ function makeDivider(side: HTMLElement) {
 
 function startAtlas(readonly: boolean) {
   const inspector = makeInspector(false, readonly);
-  const view = new AtlasView({ post, bytes, remember, pack }, inspector, readonly, state);
+  const view = new AtlasView({ post, bytes, remember, pack, profiles, compress }, inspector, readonly, state);
   const side = h('div', { class: 'side' }, view.preview, inspector.el);
   app.replaceChildren(h('div', { class: 'scene' }, h('div', { class: 'stage' }, banner, view.el), makeDivider(side), side), toast);
   onAtlas = a => view.update(a);
@@ -775,6 +786,8 @@ addEventListener('message', (e: MessageEvent<ToWebview>) => {
     case 'texts':
     case 'program':
     case 'pack':
+    case 'profiles':
+    case 'compress':
     case 'particles': {
       const w = waitingPoses.get(m.id);
       waitingPoses.delete(m.id);

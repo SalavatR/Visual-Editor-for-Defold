@@ -1175,6 +1175,11 @@ export async function run() {
   await new Promise(r => setTimeout(r, 1200));
   console.log('TEST shot packed');
   await new Promise(r => setTimeout(r, 3000));
+  assert.equal(api.sent.some(m => m.type === 'compress' || m.type === 'profiles'), false, 'nothing is compressed until it is asked for');
+  console.log('TEST press compression');
+  await until('the compressed page', () => api.sent.some(m => m.type === 'compress'));
+  const squeezed = api.sent.find(m => m.type === 'compress')!;
+  assert.ok(squeezed.data?.length > 200, squeezed.error);
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   api.sent.length = 0;
   await vscode.commands.executeCommand('visualEditorForDefold.compare', atlas);

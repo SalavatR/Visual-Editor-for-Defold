@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PackJob } from '../core/packed';
+import type { CompressJob } from '../core/textures';
 import type { DefoldInstall } from './defold';
 import { JavaHelper, Launch } from './javaHelper';
 import type { ProjectSource } from './project';
 
-/** Packs atlases with the packer of the installed Defold. */
+/** Packs atlases with the packer of the installed Defold, and compresses their pages with its compressors. */
 export class PackRuntime extends JavaHelper {
   /** The last result: an atlas that is shown again has often not changed. */
   private last?: { key: string; data: Promise<Uint8Array> };
@@ -18,6 +19,10 @@ export class PackRuntime extends JavaHelper {
   }
   protected async prepare(): Promise<Launch> {
     return { main: 'AtlasBridge', args: [], options: ['-Xmx2g'], classPath: [] };
+  }
+
+  compress({ text, profile, platform, format, pages }: CompressJob): Promise<Uint8Array> {
+    return this.request(['compress', text, profile, { int: platform }, { int: format }, { int: pages.length }, ...pages]);
   }
 
   async pack({ text, images }: PackJob, source = this.source): Promise<Uint8Array> {
@@ -49,7 +54,7 @@ export class PackRuntime extends JavaHelper {
       files.sort((a, b) => (a.path < b.path ? -1 : 1));
       const key = JSON.stringify([text, files.map(f => [f.path, f.look])]);
       if (this.last?.key !== key) {
-        const data = this.request([text, { int: files.length }, ...files.flatMap(f => [f.path, f.file])]);
+        const data = this.request(['pack', text, { int: files.length }, ...files.flatMap(f => [f.path, f.file])]);
         const entry = (this.last = { key, data });
         data.catch(() => this.last === entry && (this.last = undefined));
       }

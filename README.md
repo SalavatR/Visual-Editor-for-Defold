@@ -116,6 +116,7 @@ See what changed in a scene or a GUI as a picture instead of a text diff, and se
 - Play animations (P) and drag the pivot; hold Shift to snap it.
 - Set a property of several selected images or animations together.
 - **Packed** (V) shows the texture as Defold packs it: its real size, the pages, how much is used and where every image is. It is packed only while you look at it.
+- **Compression**, in the packed view, shows the texture after the compression of a texture profile, and its size in memory. It starts with the profile that a build takes for this atlas; you can choose any other `.texture_profiles` file, profile, platform or format of the project, and **Original** switches back to compare. Large pages can take several seconds, so nothing is compressed until you ask, and after a change you press **Compress Again**.
 
 | Atlas editor | The atlas as Defold packs it | TexturePacker atlas |
 | --- | --- | --- |

@@ -7,6 +7,7 @@ import type { Section } from '../core/properties';
 import { h, MenuItem, showMenu } from './dom';
 import type { Inspector } from './inspector';
 import { PackedAtlas, readPacked } from '../core/packed';
+import { CompressChoice, readCompressed } from '../core/textures';
 import { PackedView } from './packed';
 
 export interface AtlasState {
@@ -23,6 +24,10 @@ interface Callbacks {
   remember(s: AtlasState): void;
   /** The pages as Defold packs them. */
   pack(): Promise<Uint8Array>;
+  /** The texture profiles of the project. */
+  profiles(): Promise<Uint8Array>;
+  /** The pages after a compression. */
+  compress(choice: CompressChoice): Promise<Uint8Array>;
 }
 const CELLS = [64, 104, 168];
 /** Largest size in which cut out images are drawn for the list. */
@@ -88,6 +93,8 @@ export class AtlasView {
     this.scroller.append(this.rows, this.grid);
     this.packed = new PackedView({
       pack: async () => (this.atlas.packed ? this.packedPages() : readPacked(await cb.pack())),
+      profiles: async () => JSON.parse(new TextDecoder().decode(await cb.profiles())),
+      compress: async choice => readCompressed(await cb.compress(choice)),
       open: resource => cb.post({ type: 'open', resource: this.atlas.packed?.[0].image ?? resource }),
       pick: (image, additive) => {
         const key = [...this.items].find(([, i]) => 'image' in i && partOf(i) === image)?.[0];

@@ -25,7 +25,7 @@ Done for scenes and GUI: old on the left, new on the right, each with the files 
 
 ## 3. Assets
 - Particle effects are done, with a time line and size handles. Not yet: every place in a scene that uses the same file plays in step, and an edit gives a new random pattern
-- Atlas editor is done, with the packed pages. `.tpatlas` (TexturePacker) opens in it, too. Not yet: a visual view of a `.tpinfo` alone, texture compression in the preview
+- Atlas editor is done, with the packed pages. `.tpatlas` (TexturePacker) opens in it, too. The packed pages can be shown after the compression of a texture profile (BasisU, ASTC and uncompressed formats; compressors of extensions cannot be shown). Not yet: a visual view of a `.tpinfo` alone
 - Tile sources and tile maps are done
 - Done: font and material previews with Defold's own shader compiler and text layout. Not yet: the markup of font styles
 

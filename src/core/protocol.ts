@@ -12,6 +12,7 @@ import type { GuiInfo } from './gui';
 import type { CurvePoint, ParticleInfo, ParticleRequest } from './particles';
 import type { GuiKind, ResourceList } from './guiOps';
 import type { Conflict, Side } from './merge';
+import type { CompressChoice } from './textures';
 import type { NewNode, ShapeKind } from './sceneOps';
 
 /** Camera of the flat view. */
@@ -63,7 +64,8 @@ export type ToHost =
   | { type: 'resolveConflict' }
   /** Atlas only. Without `from` the host asks for files. */
   | { type: 'addImages' }
-  | { type: 'pack'; id: number }
+  | { type: 'pack' | 'profiles'; id: number }
+  | { type: 'compress'; id: number; choice: CompressChoice }
   | { type: 'addAnimation'; from: Path[] }
   | { type: 'addFrames'; path: Path; from?: Path[]; at?: number }
   | { type: 'moveFrames'; path: Path; indices: number[]; at: number }
@@ -151,7 +153,7 @@ export type ToWebview =
   | { type: 'forget'; paths?: string[] }
   /** Files on disk come as a URI to fetch, those inside archives as data. */
   | { type: 'bytes'; path: string; uri?: string; data?: Uint8Array }
-  | { type: 'spine' | 'particles' | 'text' | 'texts' | 'program' | 'pack'; id: number; data?: Uint8Array; error?: string };
+  | { type: 'spine' | 'particles' | 'text' | 'texts' | 'program' | 'pack' | 'profiles' | 'compress'; id: number; data?: Uint8Array; error?: string };
 
 /** What happens in a dialog of an editor script. */
 export type DialogEvent = { closed: true } | { handler: string; value?: string | number | boolean | null };

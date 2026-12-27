@@ -287,6 +287,7 @@ class VisualEditor implements vscode.CustomTextEditorProvider {
         spine: request => project.spine.pose(request, source),
         preview: project.preview,
         pack: job => project.packer.pack(job, source),
+        compress: job => project.packer.compress(job),
         manifest: (text, change) => project.manifest.form(text, change),
         particles: run => project.particles.simulate(run),
         resourceUri: path => {

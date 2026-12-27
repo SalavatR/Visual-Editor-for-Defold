@@ -11,6 +11,8 @@ export interface ResourceSource {
   readText(path: string): Promise<string | undefined>;
   /** The first bytes of a file, or all of it when that is no more work. */
   readHead?(path: string, length: number): Promise<Uint8Array | undefined>;
+  /** All files with one of these extensions. */
+  list?(exts: string[]): Promise<string[]>;
 }
 
 /** A drawable piece of an image. */
@@ -74,6 +76,7 @@ export class Resources {
       readBytes: path => (this.note(path), source.readBytes(path)),
       readText: path => (this.note(path), source.readText(path)),
       ...(source.readHead && { readHead: (path: string, length: number) => (this.note(path), source.readHead!(path, length)) }),
+      ...(source.list && { list: (exts: string[]) => source.list!(exts) }),
     };
   }
 

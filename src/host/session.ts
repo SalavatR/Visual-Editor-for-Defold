@@ -10,9 +10,10 @@ import { buildGui, describeGuiNode, flatten } from '../core/gui';
 import * as gui from '../core/guiOps';
 import { buildMaterial, MaterialPreview, FontJob, fontJob, SceneText, ShaderJob, textJob, TextJob } from '../core/material';
 import type { Snapping, SpineRequest, ToHost, ToWebview } from '../core/protocol';
-import type { PackJob } from '../core/packed';
+import { PackJob, readPacked } from '../core/packed';
+import { CompressJob, listProfiles } from '../core/textures';
 import * as fx from '../core/particles';
-import { Resources } from '../core/resources';
+import { pagePath, Resources } from '../core/resources';
 import { buildScene, SceneNode, Inside, componentNode } from '../core/scene';
 import { buildModel } from '../core/models';
 import { buildSpineScene } from '../core/spineScene';
@@ -42,6 +43,8 @@ export interface SessionHost {
   preview?: { shader(job: ShaderJob): Promise<string>; text(job: TextJob): Promise<Uint8Array>; texts(job: FontJob, items: SceneText[]): Promise<Uint8Array>; hulls(job: HullJob): Promise<Uint8Array> };
   /** Packs an atlas like a build does. */
   pack?(job: PackJob): Promise<Uint8Array>;
+  /** Shows what a texture profile does to the pages of an atlas. */
+  compress?(job: CompressJob): Promise<Uint8Array>;
   /** The app manifest form of the Defold editor, after a change if one is given. */
   manifest?(text: string, change?: { id: string; value: string }): Promise<ManifestForm>;
   particles?(run: fx.ParticleRun): Promise<Uint8Array>;
@@ -133,6 +136,13 @@ export class EditorSession {
       return new TextEncoder().encode(JSON.stringify(material));
     });
     if (message.type === 'pack') return this.answer('pack', message.id, async () => this.host.pack?.(atlas.packJob(this.root)));
+    if (message.type === 'profiles') return this.answer('profiles', message.id, async () => new TextEncoder().encode(JSON.stringify(await listProfiles(this.res, this.resource))));
+    if (message.type === 'compress') return this.answer('compress', message.id, async () => {
+      const { file, ...choice } = message.choice;
+      const text = await this.res.source.readText(file);
+      if (text === undefined) throw new Error(`File not found: ${file}`);
+      return this.host.compress?.({ ...choice, text, pages: await this.pages() });
+    });
     if (message.type === 'particles') return this.answer('particles', message.id, () => this.simulate(message));
     // One at a time: paths in a message refer to the text its predecessor left behind.
     const run = this.queue.then(() => this.process(message)).catch(e => this.host.post({ type: 'error', message: e instanceof Error ? e.message : String(e) }));
@@ -634,7 +644,22 @@ export class EditorSession {
     this.host.post({ type: 'bytes', path, ...(uri ? { uri } : { data: await this.res.source.readBytes(path).catch(() => undefined) }) });
   }
 
-  private async answer(type: 'spine' | 'particles' | 'text' | 'texts' | 'program' | 'pack', id: number, make: () => Promise<Uint8Array | undefined>) {
+  /** Pictures of the pages of this atlas. */
+  private async pages(): Promise<Uint8Array[]> {
+    if (!this.isPacker) {
+      const packed = await this.host.pack?.(atlas.packJob(this.root));
+      if (!packed) throw new Error('not available');
+      return readPacked(packed).pages.map(p => p.png);
+    }
+    const file = str(this.root, 'file');
+    return Promise.all(all(await this.res.message(file), 'pages').map(async p => {
+      const path = pagePath(file, str(p.msg, 'name'));
+      const data = await this.res.source.readBytes(path);
+      if (!data) throw new Error(`File not found: ${path}`);
+      return data;
+    }));
+  }
+  private async answer(type: 'spine' | 'particles' | 'text' | 'texts' | 'program' | 'pack' | 'profiles' | 'compress', id: number, make: () => Promise<Uint8Array | undefined>) {
     try {
       const data = await make();
       if (!data) throw new Error('not available');

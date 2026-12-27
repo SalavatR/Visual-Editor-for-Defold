@@ -89,8 +89,8 @@ async function press(what) {
     await send('Input.insertText', { text: '0' });
     return shot('trial');
   }
-  if (what === 'pose' || what === 'clip' || what.startsWith('seek ')) {
-    // Chooses an animation in a scene, or plays or moves the one of a model.
+  if (what === 'pose' || what === 'clip' || what === 'compression' || what.startsWith('seek ')) {
+    // Chooses an animation in a scene, plays or moves the one of a model, or compresses a packed atlas.
     const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(t => t.type === 'iframe' && /^vscode-webview:/.test(t.url));
     for (const t of pages) {
       const ws = new WebSocket(t.webSocketDebuggerUrl);
@@ -102,6 +102,7 @@ async function press(what) {
         const W = d.defaultView;
         const what = ${JSON.stringify(what)};
         const clock = () => d.querySelector('.clock')?.textContent;
+        if (what === 'compression') return [...d.querySelectorAll('button')].find(b => b.textContent === 'Compression')?.click(), 'compression';
         if (what === 'clip') return d.querySelector('.play').click(), d.querySelector('.play').textContent + ' ' + clock();
         if (what !== 'pose') {
           const i = d.querySelector('.timeline input');

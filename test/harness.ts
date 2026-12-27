@@ -31,6 +31,7 @@ function openFile(file: string, text?: string) {
   if (!root) throw new Error(`No game.project above ${file}`);
   const project = new ProjectSource(root, findDefold(process.env.DEFOLD)?.jar);
   const runtime = process.env.NO_SPINE ? new SpineRuntime(project, undefined, tmpdir(), '') : new SpineRuntime(project, findDefold(process.env.DEFOLD), tmpdir(), join(dist, 'java'));
+  const packer = new PackRuntime(project, findDefold(process.env.DEFOLD), tmpdir(), join(dist, 'java'));
   const state = { text: text ?? readFileSync(file, 'utf8'), undo: [] as string[] } as NonNullable<typeof current>;
   state.session = new EditorSession(
     {
@@ -48,7 +49,8 @@ function openFile(file: string, text?: string) {
       settings: { meta: () => project.settingsMeta(), fetched: u => project.fetched(u), fetch: async () => console.log('fetch'), versions: async (u: string[]) => checkLibraries(u), openPage: () => {} },
       spine: r => runtime.pose(r),
       preview,
-      pack: j => new PackRuntime(project, findDefold(process.env.DEFOLD), tmpdir(), join(dist, 'java')).pack(j),
+      pack: j => packer.pack(j),
+      compress: j => packer.compress(j),
       particles: r => particles.simulate(r),
     },
     new Resources(project), project.toResource(file), extOf(file),
