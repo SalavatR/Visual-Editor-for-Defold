@@ -146,6 +146,13 @@ export interface BoneInfo {
   name: string;
   depth: number;
 }
+/** Every bone right after the one it hangs on, or its siblings; files only have parents somewhere before their children. */
+function boneTree(bones: Bone[]): BoneInfo[] {
+  const below = new Map<number, number[]>();
+  bones.forEach((b, i) => below.set(b.parent, [...(below.get(b.parent) ?? []), i]));
+  const walk = (parent: number, depth: number): BoneInfo[] => (below.get(parent) ?? []).flatMap(i => [{ name: bones[i].name, depth }, ...walk(i, depth + 1)]);
+  return walk(-1, 0);
+}
 /** What there is to choose from in a skeleton. */
 export function contents(s: Skeleton): { animations: AnimationInfo[]; skins: string[]; skin: string; bones: number; slots: number; version: string; tree: BoneInfo[]; empty?: string } {
   const skins = [...s.skins.keys()];
@@ -155,7 +162,7 @@ export function contents(s: Skeleton): { animations: AnimationInfo[]; skins: str
     // Next to other skins, the default one has only what they share.
     skins, skin: skins.find(s => s !== 'default' && filled(s)) ?? skins[0] ?? '',
     bones: s.bones.length, slots: s.slots.length, version: s.version,
-    tree: s.bones.reduce<BoneInfo[]>((list, b) => (list.push({ name: b.name, depth: b.parent < 0 ? 0 : list[b.parent].depth + 1 }), list), []),
+    tree: boneTree(s.bones),
     empty: skins.find(n => n !== 'default' && !filled(n)),
   };
 }

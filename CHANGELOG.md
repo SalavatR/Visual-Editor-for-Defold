@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Spine nodes saved with a newer Spine extension** (seen with 4.10) are drawn in the GUI editor and can be edited. They showed as icons, because their scene, animation and skin are kept in another place of the file. Values are written where the file keeps them.
+- **Bones of Spine nodes** with **Spine create bones** are listed in the outline of a GUI. Select one to see where it is and what it is called in scripts.
+- The list of bones of a Spine scene has every bone below the one it hangs on. Some were indented below others.
 - **Editor scripts**: the commands of `.editor_script` files in the project and its libraries run with **Defold: Editor Script Commands…** or from the menu of a file, with their dialogs and settings. `hooks.editor_script` is called when a build starts and ends and when the game starts and ends. Not supported yet: hooks for bundling, routes of the editor's HTTP server and language servers.
 - **Build and Run in Browser (HTML5)**, and **Clean Build and Run**, which builds everything anew.
 - **Devices are found by themselves**: **Build and Run on Phone or Another Device…** lists the debug builds of Defold 1.14 in your network. Typing an address still works.

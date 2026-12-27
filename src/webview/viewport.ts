@@ -233,7 +233,8 @@ export class Viewport {
   /** When skeletons and their poses were shown last. */
   private lastSpines = new Map<string, number>();
   private loaded = new Map<string, Loaded>();
-  private boneViews: BoneView[] = [];
+  /** `key`: the GUI node they belong to. */
+  private boneViews: { bones: BoneView; key?: string }[] = [];
   private bone?: string;
   private spines: { view: { readonly duration: number; update(time: number): void; readonly bounds?: SpineView['bounds'] }; key?: string; bake(all: boolean): void }[] = [];
   private particles: { view: ParticleView; icon?: THREE.Object3D }[] = [];
@@ -1707,10 +1708,11 @@ export class Viewport {
       const entry = { view, key: look.key, bake: (all: boolean) => bake(view, shape, all) };
       this.spines.push(entry);
       g.add(view.mesh);
-      if (info.marks) {
+      if (info.marks && !look.mask) {
         const bones = new BoneView(view, shape);
-        this.boneViews.push(bones);
-        bones.select(this.bone);
+        const entry = { bones, key: look.key };
+        this.boneViews.push(entry);
+        this.showBones(entry);
         g.add(bones.object);
         view.refresh();
       }
@@ -1816,8 +1818,15 @@ export class Viewport {
   /** Highlights a bone, where bones are shown. */
   selectBone(name: string | undefined) {
     this.bone = name;
-    this.boneViews.forEach(b => b.select(name));
+    this.boneViews.forEach(b => this.showBones(b));
     this.render();
+  }
+  /** In a GUI they would cover the picture: they show when one of them is selected. */
+  private showBones({ bones, key }: { bones: BoneView; key?: string }) {
+    if (key === undefined) return bones.select(this.bone);
+    const inside = this.selection.filter(k => k.startsWith(key + '/')).pop();
+    bones.object.visible = !!this.gui && inside !== undefined;
+    bones.select(inside?.slice(key.length + 1));
   }
   /** Starts over; for what is shown next. */
   rewind() {
@@ -2215,6 +2224,7 @@ export class Viewport {
     const main = keys.length ? this.groups.get(keys[keys.length - 1]) : undefined;
     if (main && !this.readonly && !this.screen && this.tool !== 'size' && (main.userData.node as SceneNode).path) this.gizmo.attach(main);
     else this.gizmo.detach();
+    this.boneViews.forEach(b => b.key !== undefined && this.showBones(b));
     this.render();
   }
 

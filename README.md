@@ -71,6 +71,7 @@ See what changed in a scene or a GUI as a picture instead of a text diff, and se
 - Spine skeletons drawn in scenes and GUI with their skin and default animation. **Play** runs the animations; nothing is redrawn while they are stopped.
   - Poses come from the Spine extension in the dependencies of your `game.project`, the same plugin and version that the Defold editor uses. It runs in a helper process with Defold's own Java, which ends after 20 seconds without work.
   - Without it (libraries not fetched, Defold not found, or an old version of the extension such as 4.5) the toolbar says **Spine: approximate** and a simpler calculation is used. Hover it for the reason.
+  - In a GUI, the bones of nodes with **Spine create bones** are in the outline, with the ids that scripts use for them.
 - **Spine scenes** (`.spinescene`, with `.spinejson` or `.skel` of Spine 4.2): choose an animation and a skin, or tick several skins to see them together, show the bones, play them at any speed, drag the timeline or go frame by frame with `,` and `.`. Events are marked on the timeline. What you choose here is not written to the file.
 - Properties for every built-in component type, Spine models, and `go.property()` values from scripts, including per-instance overrides.
 - Script properties of objects inside nested collections, set for one copy and stored in the open file. Click a collection, then click again to reach the object inside.

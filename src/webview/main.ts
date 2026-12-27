@@ -396,6 +396,12 @@ function startScene(ext: string, embeddable: string[], readonly: boolean, snappi
       note = h('p', { class: 'hint' }, !sections.length ? `${list.length} objects selected. They have no properties in common that can be changed here.`
         : `What you change here applies to ${fixed ? `${paths().length} of ${list.length} selected objects. The others belong to referenced files.` : `all ${list.length} selected objects.`}`);
     }
+    else if (n.type === 'bone') {
+      const id = JSON.stringify(n.key.slice(1));
+      note = h('div', {},
+        h('p', { class: 'hint' }, `The bone “${n.id}”. The game moves a node of its own with it, because “Spine Create Bones” is on:`),
+        h('p', { class: 'hint' }, h('code', {}, `gui.get_node(${id})`)));
+    }
     else if (n.error || !n.path)
       note = h('div', {},
         n.error ? h('p', { class: 'problem' }, n.error) : null,
@@ -519,6 +525,7 @@ function startScene(ext: string, embeddable: string[], readonly: boolean, snappi
     return items;
   }
   function nodeMenu(n: SceneNode): MenuItem[] {
+    if (n.type === 'bone') return [{ label: 'Copy Id', run: () => void navigator.clipboard.writeText(n.key.slice(1)) }];
     const items: MenuItem[] = [];
     if (n.resource) items.push({ label: `Open ${n.resource.replace(/^.*\//, '')}`, run: () => post({ type: 'open', resource: n.resource! }) });
     items.push({ label: hidden.has(n.key) ? 'Show in Editor' : 'Hide in Editor', run: toggleHidden });

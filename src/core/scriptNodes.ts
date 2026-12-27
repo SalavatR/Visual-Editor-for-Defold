@@ -1,6 +1,7 @@
 // Resources as editor scripts see them: `editor.get`, `editor.tx.set`, `editor.tx.add` and the others, with the names that the Defold editor uses.
 import { applyOp, applyOps, embeddedType, Path, resolve } from './edit';
 import { eulerToQuat } from './gui';
+import { goesToList, isSpineField, plainNode, setListed } from './spineNode';
 import * as gui from './guiOps';
 import * as scene from './sceneOps';
 import { EMBEDDABLE, enumOf, extOf, FieldDef, fieldDef, fieldsOf, ROOT_TYPES } from './schema';
@@ -243,6 +244,7 @@ export function read(text: string, file: string, path: Path, name: string, metas
     if (shape !== 'TYPE_BOX' && name === 'diameter') return { value: sizes[0] * 2 };
     return shape === 'TYPE_CAPSULE' && name === 'height' ? { value: sizes[1] } : undefined;
   }
+  if (type === GUI_NODE && isSpineField(name)) return { value: readValue(plainNode(msg), type, fieldDef(type, name)!) };
   const f = find(text, ext, path, name);
   if (!f || (f.def.type === 'message' && !isVector(f.def))) return undefined;
   if (f.type === 'dmPhysicsDDF.CollisionShape.Shape' && f.def.name === 'shape_type') return { value: 'shape-' + words(str(f.msg, 'shape_type')) };
@@ -310,6 +312,11 @@ function set(text: string, file: string, path: Path, name: string, value: Lua, m
   if (name === 'type' && typeName(type, path) !== undefined && typeName(type, path) !== 'resource') throw new Error('type cannot be changed');
   // Others point to these by their name.
   if (name === 'id' && /\.(Embedded|Collection)?InstanceDesc$|ComponentDesc$/.test(type)) return scene.rename(text, ROOT_TYPES[ext], path, String(value));
+  if (type === GUI_NODE && goesToList(msg, name, docOf(text))) {
+    const wanted = name === 'spine_create_bones' ? 'boolean' : 'string';
+    if (value !== null && value !== undefined && typeof value !== wanted) throw new Error(`${name} has to be a ${wanted}`);
+    return setListed(text, GUI, path, msg, name, (value ?? null) as string | boolean | null);
+  }
   if (name === 'id' && type === GUI_NODE) return gui.rename(text, str(msg, 'id'), String(value));
   if (ext === 'gui' && name === 'name' && path.length === 2) return gui.edit(text, '', [], [{ op: 'set', path, names: ['name'], value: String(value) }]);
   if (name === 'tiles' && type === 'dmGameSystemDDF.TileLayer') {

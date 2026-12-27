@@ -10,6 +10,8 @@ export class BoneView {
   readonly object = new THREE.Group();
   private kites: THREE.Mesh;
   private joints: THREE.Points;
+  /** The chosen joint once more: larger, and above all others. */
+  private mark: THREE.Points;
   private chosen?: string;
 
   constructor(private view: SpineView, private skeleton: Skeleton) {
@@ -23,15 +25,16 @@ export class BoneView {
     // Every bone is a long kite of two triangles.
     this.kites = new THREE.Mesh(buffer(n * 6), new THREE.MeshBasicMaterial({ ...look, side: THREE.DoubleSide, opacity: 0.75 }));
     this.joints = new THREE.Points(buffer(n), new THREE.PointsMaterial({ ...look, size: 7, sizeAttenuation: false }));
-    for (const o of [this.kites, this.joints]) {
+    this.mark = new THREE.Points(buffer(1), new THREE.PointsMaterial({ ...look, size: 12, sizeAttenuation: false }));
+    for (const [i, o] of [this.kites, this.joints, this.mark].entries()) {
       o.frustumCulled = false;
       // Bones far from the picture do not count when it is framed.
       o.geometry.boundingBox = new THREE.Box3();
-      o.renderOrder = 1e6;
+      o.renderOrder = 1e6 + i;
       o.raycast = () => {};
       this.object.add(o);
     }
-    this.object.userData.dispose = () => [this.kites, this.joints].forEach(o => (o.geometry.dispose(), (o.material as THREE.Material).dispose()));
+    this.object.userData.dispose = () => [this.kites, this.joints, this.mark].forEach(o => (o.geometry.dispose(), (o.material as THREE.Material).dispose()));
     view.onBones = () => this.update();
   }
   select(name: string | undefined) {
@@ -39,9 +42,12 @@ export class BoneView {
     this.update();
   }
   private update() {
-    const [kites, joints] = [this.kites.geometry, this.joints.geometry];
+    const [kites, joints, mark] = [this.kites.geometry, this.joints.geometry, this.mark.geometry];
+    this.mark.visible = false;
     let [l, j] = [0, 0];
-    this.skeleton.bones.forEach((b, i) => {
+    // The chosen one last, on top of others at the same place.
+    const order = this.skeleton.bones.map((b, i) => ({ b, i })).sort((p, q) => Number(p.b.name === this.chosen) - Number(q.b.name === this.chosen));
+    order.forEach(({ b, i }) => {
       const at = this.view.bones.get(i);
       if (!at) return;
       const [x, y, ax, ay] = at;
@@ -52,6 +58,10 @@ export class BoneView {
         (g.attributes.color as THREE.BufferAttribute).setXYZ(k, color.r, color.g, color.b);
       };
       put(joints, j++, x, y);
+      if (color === CHOSEN) {
+        put(mark, 0, x, y);
+        this.mark.visible = true;
+      }
       if (!b.length) return;
       const side = (s: number) => [x + dx * 0.12 - dy * 0.06 * s, y + dy * 0.12 + dx * 0.06 * s];
       const [tip, up, down] = [[x + dx, y + dy], side(1), side(-1)];
@@ -59,7 +69,7 @@ export class BoneView {
     });
     kites.setDrawRange(0, l);
     joints.setDrawRange(0, j);
-    for (const g of [kites, joints]) for (const a of Object.values(g.attributes)) a.needsUpdate = true;
+    for (const g of [kites, joints, mark]) for (const a of Object.values(g.attributes)) a.needsUpdate = true;
   }
 }
 

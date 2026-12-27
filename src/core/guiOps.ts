@@ -2,6 +2,7 @@ import { all, bool, encodeString, formatFloat, get, Message, parse, str } from '
 import { applyOp, applyOps, keepLineEndings, Op, Path } from './edit';
 import { fieldNumber, FlatNode, NODE, overriddenFields } from './gui';
 import { bodyOf } from './sceneOps';
+import { goesToList, isSpineField, listsFields, plainNode, property, setListed } from './spineNode';
 import { ROOT_TYPES } from './schema';
 
 const GUI = ROOT_TYPES.gui;
@@ -56,8 +57,10 @@ function renameNamed(text: string, list: string, index: number, name: string): s
   const ops: Op[] = [{ op: 'set', path: [list, index], names: ['name'], value: name }];
   const visit = (owner: Message | undefined, at: Path) =>
     entries(owner).forEach((n, i) => {
-      const v = str(n.msg, field);
-      if (old && (v === old || (list === 'textures' && v.startsWith(old + '/')))) ops.push({ op: 'set', path: [...at, 'nodes', i], names: [field], value: name + v.slice(old.length) });
+      const v = str(plainNode(n.msg), field);
+      const mine = old && (v === old || (list === 'textures' && v.startsWith(old + '/')));
+      if (mine && goesToList(n.msg, field, doc)) ops.push({ op: 'set', path: [...at, 'nodes', i, 'custom_properties', all(n.msg, 'custom_properties').findIndex(p => str(p.msg, 'id') === field)], names: ['string'], value: name });
+      else if (mine) ops.push({ op: 'set', path: [...at, 'nodes', i], names: [field], value: name + v.slice(old.length) });
     });
   visit(doc, []);
   all(doc, 'layouts').forEach((l, i) => visit(l.msg, ['layouts', i]));
@@ -82,6 +85,7 @@ function overrideValue(text: string, layout: string, node: FlatNode, op: Extract
   }
   const path: Path = [...owner, 'nodes', find()];
   const entry = () => entries(holder())[path[path.length - 1] as number].msg;
+  if (isSpineField(name) && (op.value === null ? !overriddenFields(entry()).has(name) : goesToList(entry(), name, root(text)))) return setListed(text, GUI, path, entry(), name, op.value);
   const names = overriddenFields(entry());
   if (!names.has(name)) {
     // A leftover value without the override mark has no meaning.
@@ -117,7 +121,10 @@ export function edit(text: string, layout: string, flat: FlatNode[], ops: Op[]):
     const node = flat.find(n => n.id === id);
     if (!node) throw new Error(`No node "${id}" in the file`);
     if (!layout && !node.inherited) {
-      text = applyOp(text, GUI, { ...op, path: ['nodes', ownIndex(entries(root(text)), id, 'change'), ...op.path.slice(2)] });
+      const list = entries(root(text));
+      const at = ownIndex(list, id, 'change');
+      if (op.op === 'set' && op.path.length === 2 && goesToList(list[at].msg, op.names[0], root(text))) text = setListed(text, GUI, ['nodes', at], list[at].msg, op.names[0], op.value);
+      else text = applyOp(text, GUI, { ...op, path: ['nodes', at, ...op.path.slice(2)] });
     } else if (op.op === 'set' && op.path.length === 2) text = overrideValue(text, layout, node, op);
     else throw new Error(node.inherited ? 'This value can only be changed in the template' : 'This value can only be changed in the default layout');
   }
@@ -245,6 +252,7 @@ export function add(text: string, kind: GuiKind, resource: string | undefined, p
   }
   const id = uniqueId(new Set(list.map(n => n.id)), resource ? resource.replace(/^.*\//, '').replace(/\.[^.]*$/, '') : kind);
   const place = parent === null && at ? ['x', 'y'].flatMap((a, i) => (at[i] ? [`  ${a}: ${formatFloat(at[i])}\n`] : [])).join('') : '';
+  const asList = listsFields(root(text));
   // In the order of field numbers, as Defold writes them.
   const body = [
     place && `position {\n${place}}`,
@@ -255,9 +263,10 @@ export function add(text: string, kind: GuiKind, resource: string | undefined, p
     parent !== null && `parent: ${quote(parent)}`,
     'inherit_alpha: true',
     kind === 'template' && `template: ${quote(resource!)}`,
-    kind === 'spine' && `spine_scene: ${quote(name)}`,
+    kind === 'spine' && !asList && `spine_scene: ${quote(name)}`,
     kind === 'particlefx' && `particlefx: ${quote(name)}`,
     kind === 'spine' && 'custom_type: 405028931\ncustom_type_name: "Spine"',
+    kind === 'spine' && asList && `custom_properties {\n${property('spine_scene', name).trim().replace(/^/gm, '  ')}\n}`,
   ].filter(Boolean).join('\n');
   return { text: applyOp(text, GUI, { op: 'add', path: [], name: 'nodes', body: body + '\n' }), id };
 }

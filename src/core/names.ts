@@ -4,6 +4,7 @@ import { applyOps, Op, Path } from './edit';
 import { Move, moved } from './refs';
 import { renamer, Resources } from './resources';
 import { extOf, ROOT_TYPES } from './schema';
+import { plainNode } from './spineNode';
 import { all, get, Message, parse, scalarOf, str } from './textproto';
 
 export interface Problem {
@@ -75,8 +76,9 @@ async function usesIn(res: Resources, type: string, root: Message, size: number)
         const list = texture.slice(0, slash);
         const from = slash > 0 ? textures.get(list) ?? (await templateTexture(res, root, str(f.msg, 'id'), list)) : undefined;
         if (from) out.push({ from, name: texture.slice(slash + 1), spine: false, path: at, field: 'texture', before: list + '/', outer: f });
-        const scene = spines.get(str(f.msg, 'spine_scene'));
-        const name = str(f.msg, 'spine_default_animation');
+        const spine = f.msg && plainNode(f.msg);
+        const scene = spines.get(str(spine, 'spine_scene'));
+        const name = str(spine, 'spine_default_animation');
         if (scene && name) out.push({ from: scene, name, spine: true, path: at, field: 'spine_default_animation', before: '', outer: f });
       }
     };
@@ -106,7 +108,7 @@ export async function brokenNames(res: Resources, file: string, text: string): P
     // Narrows a position in nested data to the name inside the field of the file.
     const { start, end } = u.outer;
     const name = (u.before + u.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const at = new RegExp(`\\b${u.field}:\\s*\\\\*"${name}\\\\*"`).exec(text.slice(start, end));
+    const at = new RegExp(`\\b${u.field}(?:"\\s*type:\\s*\\w+\\s*string)?:\\s*\\\\*"${name}\\\\*"`).exec(text.slice(start, end));
     out.push({ ...(at ? { start: start + at.index, end: start + at.index + at[0].length } : { start, end: start + 1 }), message: `No animation "${u.name}" in ${u.from}` });
   }
   return out;

@@ -5,6 +5,8 @@ import { section } from './properties';
 import { Flip, flipOf } from './flipbook';
 import { Look, lookOf } from './look';
 import { Frame, projectValue, Resources, SpineInfo } from './resources';
+import type { BoneInfo } from './spine';
+import { listedFields, plainNode } from './spineNode';
 import { ParticleInfo, readParticles } from './particles';
 import { fieldDef, fieldsOf } from './schema';
 import type { GuiScene, SceneNode } from './scene';
@@ -93,10 +95,13 @@ export const overriddenFields = (m: Message | undefined): Set<string> => new Set
 const slice = (m: Message, f: Field) => m.src.slice(f.start, f.end);
 /** `base` with the fields that `over` lists in `overridden_fields`. A listed field without a value has its default. */
 function override(base: Message, over: Message | undefined): Message {
-  const names = overriddenFields(over);
+  const names = overriddenHere(over);
   if (!over || !names.size) return base;
+  over = plainNode(over);
   return parse([...base.fields.filter(f => !names.has(f.name)).map(f => slice(base, f)), ...over.fields.filter(f => names.has(f.name)).map(f => slice(over, f))].join('\n'));
 }
+/** Also the fields of a Spine node that are properties by name: those have no number, being there is enough. */
+const overriddenHere = (m: Message | undefined) => new Set([...overriddenFields(m), ...listedFields(m)]);
 const byId = (list: Field[]) => new Map(list.flatMap(f => (f.msg ? [[str(f.msg, 'id'), f.msg] as const] : [])));
 
 export async function flatten(res: Resources, root: Message, layout: string, self: string, stack: string[] = []): Promise<FlatNode[]> {
@@ -107,15 +112,15 @@ export async function flatten(res: Resources, root: Message, layout: string, sel
   const out: FlatNode[] = [];
   const push = (node: FlatNode) => {
     const over = layoutNodes.get(node.id);
-    if (layout) node.overridden = overriddenFields(over);
-    for (const name of overriddenFields(over)) node.scopes.set(name, root);
+    if (layout) node.overridden = overriddenHere(over);
+    for (const name of overriddenHere(over)) node.scopes.set(name, root);
     node.msg = override(node.msg, over);
     out.push(node);
   };
   for (const m of nodes) {
     if (bool(m, 'template_node_child')) continue;
     const id = str(m, 'id');
-    const node: FlatNode = { id, parent: str(m, 'parent'), msg: m, inherited: false, overridden: new Set(), scopes: new Map(), scope: root };
+    const node: FlatNode = { id, parent: str(m, 'parent'), msg: plainNode(m), inherited: false, overridden: new Set(), scopes: new Map(), scope: root };
     push(node);
     if (str(m, 'type') !== 'TYPE_TEMPLATE') continue;
     const path = str(m, 'template');
@@ -126,7 +131,7 @@ export async function flatten(res: Resources, root: Message, layout: string, sel
       for (const n of inner) {
         const innerId = `${id}/${n.id}`;
         const over = children.get(innerId);
-        const names = overriddenFields(over);
+        const names = overriddenHere(over);
         push({
           ...n, id: innerId, parent: n.parent ? `${id}/${n.parent}` : id, inherited: true, overridden: names,
           msg: override(n.msg, over), scopes: new Map([...n.scopes, ...[...names].map(k => [k, root] as const)]),
@@ -232,7 +237,9 @@ async function visualOf(res: Resources, n: FlatNode, alpha: number, material: st
       // Older files keep Spine scenes in a list of their own.
       const entry = findFor(n, 'spine_scene', 'resources', name) ?? findFor(n, 'spine_scene', 'spine_scenes', name);
       if (!entry) throw new Error(`No spine scene named "${name}" in the file`);
+      const bones = bool(msg, 'spine_create_bones');
       visual.spine = await res.spineInfo(str(entry, 'path') || str(entry, 'spine_scene'), str(msg, 'spine_default_animation'), str(msg, 'spine_skin'));
+      if (bones) visual.spine.marks = true;
       visual.shape = 'spine';
     }
     if (type === 'particlefx' && str(msg, 'particlefx')) {
@@ -466,9 +473,26 @@ export async function buildGui(res: Resources, root: Message, self: string, layo
       ...(shaped && str(msg, 'clipping_mode') === 'CLIPPING_MODE_STENCIL' && { clip: { inverted: bool(msg, 'clipping_inverted'), visible: bool(msg, 'clipping_visible', true) } }),
     };
   });
+  // Only now: the game draws nothing for bones, so they have no place in the order.
+  await Promise.all(made.map(async node => {
+    const spine = node.visual?.kind === 'gui' ? node.visual.spine : undefined;
+    if (spine?.marks) node.children.push(...bonesOf(node.key, (await res.skeleton(spine.json)).tree));
+  }));
   const layouts = all(root, 'layouts').map(l => str(l.msg, 'name'));
   const size = screen.profiles.get(layout);
   return { nodes: roots, gui: { size: size?.[0] && size[1] ? size : screen.size, layout, layouts, profiles: [...screen.profiles.keys()].filter(p => !layouts.includes(p)), screens: Object.fromEntries(screen.profiles), reference: str(root, 'adjust_reference', 'ADJUST_REFERENCE_LEGACY').slice(17) as GuiInfo['reference'], paint } };
+}
+
+/** The nodes that the game makes for the bones of a Spine node. All are called `node/bone`, whatever bone they hang on. */
+function bonesOf(key: string, tree: BoneInfo[]): SceneNode[] {
+  const roots: SceneNode[] = [];
+  const open: SceneNode[] = [];
+  for (const { name, depth } of tree) {
+    const bone: SceneNode = { key: `${key}/${name}`, id: name, kind: 'node', type: 'bone', inherited: true, t: { p: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] }, children: [] };
+    (depth ? open[depth - 1].children : roots).push(bone);
+    open[depth] = bone;
+  }
+  return roots;
 }
 
 /** Where the engine puts a node on a screen of another size. */

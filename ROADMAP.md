@@ -47,7 +47,7 @@ Bundles for Android, iOS, HTML5 and desktop.
 
 ## 7. Spine, near the end
 Scenes, GUI and `.spinescene` files are shown with the project's own plugin. Known gaps:
-- Two-color tint is not shown in a GUI, as in the game. `.skel` files are read from Spine 4.2 only
+- `.skel` files are read from Spine 4.2 only
+- Not a gap: a GUI shows no two-color tint, because the Spine extension leaves it out there on purpose
 - Without the project's plugin also no path constraints and physics
-- The bones of a GUI Spine node are not listed
 - Skins put together are only for looking: a Spine model holds one skin, scripts put others together

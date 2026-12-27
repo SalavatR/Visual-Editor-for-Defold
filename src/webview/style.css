@@ -88,7 +88,7 @@ input[type="color"] { padding: 0 1px; width: 30px; flex: none; height: 24px; }
 /* Match VS Code's thin scrollbars, also outside of it. */
 * { scrollbar-color: var(--vscode-scrollbarSlider-background, #79797966) transparent; scrollbar-width: thin; }
 
-.badge.type-box { background: #5b9bd5; } .badge.type-text { background: #4fb3bf; } .badge.type-pie { background: #d9a13b; border-radius: 50%; } .badge.type-template { background: #b184e0; } .badge.type-spine { background: #e0733d; }
+.badge.type-box { background: #5b9bd5; } .badge.type-text { background: #4fb3bf; } .badge.type-pie { background: #d9a13b; border-radius: 50%; } .badge.type-template { background: #b184e0; } .badge.type-spine { background: #e0733d; } .badge.type-bone { background: #5fb3ff; border-radius: 50%; }
 .row.overridden .name, .field.overridden .label { color: var(--vscode-gitDecoration-modifiedResourceForeground, #e2c08d); font-weight: 600; }
 .row.added { box-shadow: inset 3px 0 #4caf50; } .row.removed { box-shadow: inset 3px 0 #ef5350; } .row.changed { box-shadow: inset 3px 0 #ffb300; }
 .toolbar select { width: auto; max-width: 180px; }
