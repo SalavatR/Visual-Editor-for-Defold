@@ -1,6 +1,7 @@
 name: Release
 
-# A tag such as v0.30.0 makes a GitHub release with the .vsix file.
+# A tag such as v0.30.0 makes a GitHub release with the .vsix file and publishes the same file to both registries.
+# The README says what has to be set up for that.
 on:
   push:
     tags: ['v*']
@@ -39,3 +40,46 @@ jobs:
           path: release
       - run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > notes.md
       - run: gh release create "$GITHUB_REF_NAME" release/*.vsix --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
+
+  # The registries do not wait for each other, so that one can fail and be run again alone.
+  marketplace:
+    name: Visual Studio Marketplace
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Trusted Publishing: the Marketplace knows this workflow, so there is no token to store.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          name: vsix
+          path: release
+      - run: npx --no-install vsce publish --oidc --skip-duplicate --packagePath release/*.vsix
+
+  open-vsx:
+    name: Open VSX
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          name: vsix
+          path: release
+      - run: npx --no-install ovsx publish --skip-duplicate --packagePath release/*.vsix
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}

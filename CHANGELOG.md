@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The extension has an icon, and links to its source and its issues.
+- The README says how to install it from the Visual Studio Marketplace and from Open VSX.
+
 ## 0.30.0
 
 - **Much less work in the background**: open scenes are no longer built again when a file changes that they do not use, such as a script, and not drawn again when nothing in them changed.

@@ -4,6 +4,7 @@
 !dist/webview.css
 !dist/java/**
 !package.json
+!resources/icon.png
 !README.md
 !ROADMAP.md
 !CHANGELOG.md

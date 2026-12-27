@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b3350"/><stop offset="1" stop-color="#171b2c"/></linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="52" fill="url(#bg)"/>
+  <!-- An object in a scene: a cube -->
+  <path d="M128 60 L186 93 L128 126 L70 93 Z" fill="#8fd0ff"/>
+  <path d="M70 93 L128 126 L128 194 L70 161 Z" fill="#3f8fe0"/>
+  <path d="M186 93 L128 126 L128 194 L186 161 Z" fill="#2767b4"/>
+  <!-- The frame of a selection with its handles -->
+  <rect x="46" y="46" width="164" height="164" fill="none" stroke="#ffb547" stroke-width="8"/>
+  <g fill="#fff" stroke="#ffb547" stroke-width="7">
+    <rect x="33" y="33" width="26" height="26" rx="4"/><rect x="197" y="33" width="26" height="26" rx="4"/>
+    <rect x="33" y="197" width="26" height="26" rx="4"/><rect x="197" y="197" width="26" height="26" rx="4"/>
+  </g>
+</svg>

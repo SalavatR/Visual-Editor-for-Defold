@@ -8,7 +8,7 @@ Visual editors for [Defold](https://defold.com) projects, for people who like to
 
 **Supported systems:** so far tested only on macOS. There is code for Windows and Linux, but nobody has tried it there yet, so expect problems.
 
-1. Install the extension from its `.vsix` file: run **Extensions: Install from VSIX…** in the Command Palette. To make that file from the source, run `npm install` and `npm run package`.
+1. Install the extension: open the Extensions view, search for **Visual Editor for Defold** and press **Install**. VS Code gets it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SalavatR.visual-editor-for-defold); Cursor, Windsurf, VSCodium and other compatible editors get it from [Open VSX](https://open-vsx.org/extension/SalavatR/visual-editor-for-defold). Or download the `.vsix` file of a [release](https://github.com/SalavatR/Visual-Editor-for-Defold/releases) and run **Extensions: Install from VSIX…** in the Command Palette.
 2. Open a folder that contains `game.project`. The first time, **Defold: Setup** opens. You get back to it with that command, or by clicking the Defold version in the status bar.
 3. Choose the Defold for this project. All installed versions are listed. If there is none, **Download Latest…** gets the official release from GitHub (about 270 to 290 MB, only after you agree), checks it, and keeps it in the storage of this extension.
 4. If the setup page says that libraries are missing, press **Fetch Libraries**.
@@ -242,9 +242,21 @@ npm run corpus:gui -- path/to/project         # the same for loading and editing
 npm run corpus:spine -- path/to/project       # poses every animation of every Spine skeleton
 npm run compare:spine -- path/to/project      # own Spine calculation against the project's plugin
 npm run build:java                            # after changing a file in java/; needs a JDK
+npm run package                               # makes the .vsix file; needs Node 22
 ```
 
 `src/core` has no dependency on VS Code or the DOM. `src/host` is the Node side, `src/webview` the UI. `resources/schema.json` is generated from Defold's protobuf descriptors with `java/SchemaBridge.java`. The extension runs the same program with the Defold that is installed, so new fields show up without an update; the file is used when there is no Defold.
+
+### Releasing
+
+Rename **Unreleased** in `CHANGELOG.md` to the new version, set the same version in `package.json` with `npm version --no-git-tag-version <version>`, commit, and push a tag such as `v1.2.3`. `.github/workflows/release.yml` then tests it, makes the GitHub release and publishes the same `.vsix` file to both registries. It needs, once:
+
+- **Visual Studio Marketplace**: the publisher `SalavatR` with a Trusted Publishing policy for this repository and the workflow `release.yml`, without an environment. There is no token to store.
+- **Open VSX**: the namespace `SalavatR`, and an access token in the repository secret `OVSX_PAT`.
+
+If one registry fails, run the failed jobs again: a version that is already published is skipped.
+
+The icon is drawn in `resources/icon.svg`; after a change run `rsvg-convert -w 256 -h 256 resources/icon.svg -o resources/icon.png`.
 
 ## Pictures
 
