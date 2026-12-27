@@ -276,7 +276,7 @@ npm run corpus -- path/to/project             # read-only check of the format la
 npm run corpus:gui -- path/to/project         # the same for loading and editing .gui files
 npm run corpus:spine -- path/to/project       # poses every animation of every Spine skeleton
 npm run compare:spine -- path/to/project      # own Spine calculation against the project's plugin
-npm run build:java                            # after changing a file in java/; needs JDK 25, as CI has
+npm run build:java                            # after changing a file in java/; needs JDK 25
 npm run check:java                            # whether resources/java is what java/ gives
 npm run package                               # makes the .vsix file; needs Node 22
 ```

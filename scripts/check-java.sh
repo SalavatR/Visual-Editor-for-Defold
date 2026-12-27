@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fails when the compiled helpers in resources/java are not what java/ gives. Use the JDK that CI has: another one may write other bytes.
+# Fails when the compiled helpers in resources/java are not what java/ gives. Use JDK 25, with which they were made: another one may write other bytes.
 #   scripts/check-java.sh [folder with defold-*.jar]
 set -e
 out="$(mktemp -d)"

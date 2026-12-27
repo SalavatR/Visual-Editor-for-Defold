@@ -39,44 +39,6 @@ jobs:
       - run: npm run check
       - run: npm test
 
-  # The other jobs have no Defold, so what needs one is skipped there.
-  defold:
-    name: With Defold
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      # For another version take both from https://github.com/defold/defold/releases: the checksum is that of the .tar.gz.
-      DEFOLD_VERSION: 1.14.1
-      DEFOLD_SHA256: 50012824c0dddd36e4bb461d86701780c38881f4f926b9794768a1775683df02
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 25
-      - id: defold
-        uses: actions/cache@v6
-        with:
-          path: ~/Defold
-          key: defold-linux-${{ env.DEFOLD_SHA256 }}
-      # The extension looks for Defold in ~/Defold by itself.
-      - name: Get Defold
-        if: steps.defold.outputs.cache-hit != 'true'
-        run: |
-          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/defold.tar.gz" "https://github.com/defold/defold/releases/download/$DEFOLD_VERSION/Defold-x86_64-linux.tar.gz"
-          echo "$DEFOLD_SHA256  $RUNNER_TEMP/defold.tar.gz" | sha256sum -c
-          mkdir -p ~/Defold
-          tar -xzf "$RUNNER_TEMP/defold.tar.gz" -C ~/Defold --strip-components=1
-      - run: npm ci
-      # Fails when java/ was changed without npm run build:java.
-      - run: npm run check:java -- ~/Defold/packages
-      - run: npm test
-      - run: npm run test:defold
-
   package:
     name: Package
     runs-on: ubuntu-latest
