@@ -37,9 +37,9 @@ export interface Report extends Table {
 }
 
 const FORMATS = /\.(po|pot|json|lua|csv|tsv)$/i;
-const CODE = /\.(lua|script|gui_script|render_script|editor_script)$/;
+export const CODE = /\.(lua|script|gui_script|render_script|editor_script)$/;
 
-async function pool<T, R>(list: T[], work: (item: T) => Promise<R | undefined>): Promise<R[]> {
+export async function pool<T, R>(list: T[], work: (item: T) => Promise<R | undefined>): Promise<R[]> {
   const out: (R | undefined)[] = [];
   let next = 0;
   await Promise.all(Array.from({ length: 24 }, async () => {
@@ -112,7 +112,7 @@ export async function readCatalogs(source: TextSource, settings: Pick<Translatio
 }
 
 /** A .font, or a font file that a script adds to one while the game runs. */
-async function lettersOf(source: TextSource, path: string): Promise<Set<number> | undefined> {
+export async function lettersOf(source: TextSource, path: string): Promise<Set<number> | undefined> {
   let file = path;
   let only: Set<number> | undefined;
   if (/\.font$/i.test(path)) {

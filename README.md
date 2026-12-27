@@ -148,6 +148,7 @@ The project is read when you ask, nothing is indexed in the background.
 
 **Translations**: **Defold: Translations** shows all texts of the game in all languages, and what is wrong with them.
 
+- **Set Up…** goes through all of it with you: the translation files, the source language, the functions that take texts, data files and fonts. It suggests what it finds in the project and shows what comes of it before you save. A project without translations gets its first files there, as JSON, CSV, Lua or `.po`, with an example for the code.
 - Reads gettext (`.po` with `.pot`), JSON, Lua tables and CSV or TSV, with a file for each language or all languages in one. Files are found by the language in their name or folder, such as `locale/ru/messages.po` or `lang/en.json`. Name others in the setting **Translations: Files**.
 - Lists missing translations, texts that the source no longer has, and lost placeholders such as `%d` or `<color=…>`. Translations that equal the source or are much longer are listed apart, because they can be right: mark them as fine.
 - Texts that the code asks for and no file has are underlined in the code while the page is open. Functions of gettext, Defold Lang and i18n are known; add your own in **Translations: Functions**.

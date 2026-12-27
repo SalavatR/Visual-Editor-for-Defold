@@ -22,7 +22,7 @@ interface Api {
   reloads: string[][];
   pages: string[];
   scripts: { dialog(): { tree: unknown; send(e: { handler: string; value?: string }): void } | undefined };
-  translations: { report(): { rows: { key: string; missing: string[] }[]; absent: { key: string }[] } | undefined; receive(m: unknown): Promise<void> };
+  translations: { setup(): { state: { busy: boolean; draft: { files: string[]; functions: string[]; texts: { file: string; fields: string[] }[] }; files: { pattern: string }[]; summary: { absent: number }; created?: unknown } } | undefined; report(): { rows: { key: string; missing: string[] }[]; absent: { key: string }[] } | undefined; receive(m: unknown): Promise<void> };
   references(): { path: string; places: { label: string; range: vscode.Range }[] }[];
 }
 
@@ -48,10 +48,17 @@ async function translations(api: Api, project: string) {
   if (TRANSLATIONS) {
     console.log('TEST shot translations');
     await pause(4000);
-    for (const [name, selector, text] of [['missing', '.top button', 'Missing'], ['row', '.body .row', ''], ['language', '.languages button', 'ja'], ['letters', '.languages button', 'ja'], ['letters', '.top button', 'Not in font'], ['unknown', '.top button', "Can't check"]]) {
+    for (const [name, selector, text] of [['missing', '.top button', 'Missing'], ['row', '.body .row', ''], ['language', '.languages button', 'ja'], ['letters', '.languages button', 'ja'], ['letters', '.top button', 'Not in font'], ['unknown', '.top button', "Can't check"], ['setup', '.top button', 'Set Up…']]) {
       console.log(`TEST press page ${selector} | ${text}`);
       await pause(1500);
       console.log(`TEST shot translations-${name}`);
+      await pause(4000);
+    }
+    await until('the setup is ready', () => api.translations.setup()?.state.busy === false);
+    for (const [name, selector] of [['data', ''], ['closed', '.steps summary']]) {
+      if (selector) console.log(`TEST press page ${selector} | `);
+      await pause(1500);
+      console.log(`TEST shot setup-${name}`);
       await pause(4000);
     }
     return;
@@ -96,7 +103,59 @@ async function translations(api: Api, project: string) {
   await until('changed files are read again', () => !missing().length && !errors().length);
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   await until('nothing is kept without the page', () => !api.translations.report());
-  for (const p of ['lang', 'main/texts.lua', 'main/data.json', 'translations.config.json', '.vscode']) await vscode.workspace.fs.delete(at(p), { recursive: true });
+
+  // The setup, with functions and data of the project itself. Cancel writes nothing.
+  const there = (p: string) => vscode.workspace.fs.stat(at(p)).then(() => true, () => false);
+  await vscode.workspace.fs.delete(at('translations.config.json'));
+  await write('main/texts.lua', 'local loc = require("main.loc")\nprint(loc.get("play"), loc.get("ok"), loc.get("day"), loc.get("stop"), loc.get("lost"))\n');
+  await write('main/data.json', '{ "quests": [{ "title": "play" }, { "title": "ok" }, { "title": "day" }], "ids": ["x"] }');
+  await vscode.commands.executeCommand('visualEditorForDefold.translations');
+  await until('the texts are read again', () => !!api.translations.report());
+  assert.equal(api.translations.setup(), undefined);
+  const ready = () => until('the setup is ready', () => api.translations.setup()?.state.busy === false);
+  await api.translations.receive({ type: 'setup', do: { do: 'open' } });
+  await ready();
+  const { draft, summary } = api.translations.setup()!.state;
+  assert.deepEqual([draft.functions, draft.texts, summary.absent], [['loc.get'], [{ file: '/main/data.json', fields: ['quests.*.title'] }], 1]);
+  await pause(500);
+  console.log('TEST shot setup-found');
+  await pause(2500);
+  console.log('TEST press page .result button | Cancel');
+  await until('the setup is closed', () => !api.translations.setup());
+  assert.equal(await there('translations.config.json'), false);
+  await api.translations.receive({ type: 'setup', do: { do: 'open' } });
+  await ready();
+  await pause(500);
+  console.log('TEST press page .result button | Save');
+  await until('the settings are kept', () => !api.translations.setup() && !!api.translations.report()?.absent.some(a => a.key === 'lost'));
+  assert.deepEqual(await config(), { functions: ['loc.get'], texts: [{ file: '/main/data.json', fields: ['quests.*.title'] }], fine: JSON.parse(JSON.stringify((await config()).fine)) });
+
+  // From nothing: the setup comes by itself, and writes over no file.
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  await until('the page is closed', () => !api.translations.report());
+  for (const p of ['lang', 'main/texts.lua', 'main/data.json', 'translations.config.json']) await vscode.workspace.fs.delete(at(p), { recursive: true });
+  await write('resources/lang/de.json', '{ "mine": 1 }');
+  await vscode.commands.executeCommand('visualEditorForDefold.translations');
+  await ready();
+  await pause(500);
+  console.log('TEST shot setup-new');
+  await pause(2500);
+  const create = { do: 'create', format: 'json', folder: '/resources/lang', source: 'en', languages: ['de'] };
+  await api.translations.receive({ type: 'setup', do: create });
+  assert.equal(await there('resources/lang/en.json'), false, 'all or nothing');
+  await vscode.workspace.fs.delete(at('resources/lang/de.json'));
+  await pause(700);
+  await ready();
+  console.log('TEST press page .steps button | Create Files');
+  await until('the first files are there', () => !!api.translations.setup()?.state.created && !!api.translations.report()?.rows.length);
+  await ready();
+  assert.deepEqual(await config(), { files: ['/resources/lang/{lang}.json'], sourceLanguage: 'en', fine: (await config()).fine });
+  assert.deepEqual(api.translations.report()!.rows.map(r => r.key), ['hello']);
+  await pause(500);
+  console.log('TEST shot setup-created');
+  await pause(4000);
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  for (const p of ['resources', 'translations.config.json', '.vscode']) await vscode.workspace.fs.delete(at(p), { recursive: true });
   console.log('TEST ok: translations');
 }
 

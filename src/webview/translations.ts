@@ -3,6 +3,7 @@ import { CONFIG, markId } from '../core/translationConfig';
 import type { FromTranslations, ToTranslations } from '../core/protocol';
 import type { Place, Report } from '../host/translations';
 import { h } from './dom';
+import { drawSetup } from './translationSetup';
 
 type Filter = 'all' | Issue | 'unknown';
 interface State {
@@ -56,7 +57,8 @@ const say = (n: number, what: string) => `${n.toLocaleString('en')} ${what}${n =
 const top = h('div', { class: 'top' });
 const table = h('div', { class: 'table', tabIndex: 0, role: 'grid', 'aria-label': 'Texts' });
 const details = h('div', { class: 'details', role: 'region', 'aria-label': 'Selected text' });
-document.body.append(top, table, details);
+const wizard = h('div', { class: 'setup', hidden: true });
+document.body.append(top, table, details, wizard);
 
 const search = h('input', { type: 'search', placeholder: 'Search keys and texts', 'aria-label': 'Search keys and texts', value: state.search, oninput: () => change({ search: search.value }) });
 
@@ -101,6 +103,7 @@ function drawTop() {
       search,
       r.groups.length > 1 && h('select', { 'aria-label': 'Files', onchange: (e: Event) => change({ group: (e.target as HTMLSelectElement).value }) }, h('option', { value: '' }, 'All files'), ...r.groups.map(g => h('option', { value: g, selected: g === state.group }, g.slice(1)))),
       h('button', { onclick: () => send({ type: 'refresh' }) }, 'Refresh'),
+      h('button', { title: 'Find the files, functions, data and fonts of this project step by step', onclick: () => send({ type: 'setup', do: { do: 'open' } }) }, 'Set Up…'),
       h('button', { title: 'Choose where data files such as .json hold texts to translate', onclick: () => send({ type: 'data' }) }, 'Data Files…'),
       h('button', { onclick: () => send({ type: 'settings' }) }, 'Settings'),
     ),
@@ -190,8 +193,8 @@ function drawTable() {
   if (!report.rows.length) {
     table.replaceChildren(h('div', { class: 'empty' },
       h('p', {}, 'No translation files were found.'),
-      h('p', { class: 'hint' }, 'Files are found by the language in their name or folder, such as locale/en/messages.po, lang/en.json or i18n/en.lua, or by the titles of a CSV table. Name others in the settings, for example /data/texts_{lang}.json.'),
-      h('button', { onclick: () => send({ type: 'settings' }) }, 'Settings')));
+      h('p', { class: 'hint' }, 'Files are found by the language in their name or folder, such as locale/en/messages.po, lang/en.json or i18n/en.lua, or by the titles of a CSV table. The setup helps with others, and creates the first ones.'),
+      h('button', { class: 'primary', onclick: () => send({ type: 'setup', do: { do: 'open' } }) }, 'Set Up…')));
     return;
   }
   const titles = state.filter === 'unknown' ? ['Place', 'Code'] : [report.source ? `Source (${report.source})` : 'Source', ...shown()];
@@ -273,6 +276,16 @@ table.addEventListener('keydown', e => {
 });
 addEventListener('message', (e: MessageEvent<ToTranslations>) => {
   const m = e.data;
+  if (m.type === 'setup') {
+    const was = wizard.hidden;
+    wizard.hidden = !m.state;
+    top.hidden = table.hidden = !!m.state;
+    if (m.state) {
+      details.hidden = true;
+      drawSetup(wizard, m.state, action => send({ type: 'setup', do: action }), was);
+    } else draw();
+    return;
+  }
   if (m.type === 'busy') busy = true;
   else if (m.type === 'fine') [fine, shared] = [new Set(m.ids), m.shared];
   else {
@@ -286,6 +299,7 @@ addEventListener('message', (e: MessageEvent<ToTranslations>) => {
     collect();
     selected = items.findIndex(same);
   }
+  if (!wizard.hidden) return;
   const keep = items[selected];
   draw();
   if (m.type === 'fine' && keep) {

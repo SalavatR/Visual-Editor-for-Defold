@@ -1,8 +1,10 @@
 // Defold: Translations — a page with all texts of the project in all languages.
 import * as vscode from 'vscode';
 import { chooseFields, Config, CONFIG, fieldsOf, parseConfig, readSettings, TranslationSettings, writeConfig } from './core/translationConfig';
-import type { FromTranslations, ToTranslations } from './core/protocol';
+import type { FromTranslations, SetupAction, ToTranslations } from './core/protocol';
 import { ProjectSource } from './host/project';
+import { TranslationSetup } from './host/translationSetup';
+import { patternsOf, starter } from './core/translationSetup';
 import { checkTranslations, findData, isSure, Report } from './host/translations';
 
 const SECTION = 'visualEditorForDefold.translations';
@@ -15,12 +17,15 @@ export interface Context {
   projectRoot(): Promise<string | undefined>;
 }
 
-export function registerTranslations(c: Context): vscode.Disposable & { report(): Report | undefined; receive(m: FromTranslations): Promise<void> } {
+export function registerTranslations(c: Context): vscode.Disposable & { report(): Report | undefined; setup(): TranslationSetup | undefined; receive(m: FromTranslations): Promise<void> } {
   const problems = vscode.languages.createDiagnosticCollection('defold-translations');
   let panel: vscode.WebviewPanel | undefined;
   let watching: vscode.Disposable | undefined;
   let root = '';
   let report: Report | undefined;
+  let setup: TranslationSetup | undefined;
+  /** The setup comes up once by itself where no translations are found. */
+  let offered = false;
   let run = 0;
   let stale = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,10 +46,13 @@ export function registerTranslations(c: Context): vscode.Disposable & { report()
     const text = await readShared();
     return text === undefined ? undefined : (parseConfig(text) ?? 'broken');
   };
+  const inVsCode = () => {
+    const s = vscode.workspace.getConfiguration(SECTION, vscode.Uri.file(root));
+    return readSettings(Object.fromEntries(['files', 'sourceLanguage', 'functions', 'texts', 'fonts'].map(k => [k, s.get(k)])));
+  };
   /** What VS Code knows, and above it what the shared file says. */
   const settings = async (): Promise<TranslationSettings> => {
-    const s = vscode.workspace.getConfiguration(SECTION, vscode.Uri.file(root));
-    const own = readSettings(Object.fromEntries(['files', 'sourceLanguage', 'functions', 'texts', 'fonts'].map(k => [k, s.get(k)])));
+    const own = inVsCode();
     const file = await shared();
     return { files: [], sourceLanguage: '', functions: [], texts: [], fonts: {}, ...own, ...(typeof file === 'object' && file.settings) };
   };
@@ -71,16 +79,22 @@ export function registerTranslations(c: Context): vscode.Disposable & { report()
     queue = next.catch(() => undefined);
     return next;
   };
+  /** Puts all settings into the shared file, and starts it with what is marked here if there is none. */
+  const keep = async (all: TranslationSettings) => {
+    const own = inVsCode();
+    const filled = (v: unknown) => (typeof v === 'object' && v ? Object.keys(v).length > 0 : !!v);
+    // What is empty is left out, unless VS Code would fill it in again.
+    const next = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, filled(v) || filled(own[k as keyof TranslationSettings]) ? v : undefined]));
+    if (await change(() => ({ settings: next }))) return;
+    written = writeConfig({}, next, local());
+    await vscode.workspace.fs.writeFile(vscode.Uri.file(c.source(root).toFile(CONFIG)!), Buffer.from(written));
+    c.source(root).filesChanged();
+    await postFine();
+  };
   /** Starts the shared file with what is set and marked here. */
   const share = async () => {
     const uri = vscode.Uri.file(c.source(root).toFile(CONFIG)!);
-    if (!(await shared())) {
-      const now = Object.fromEntries(Object.entries(await settings()).filter(([, v]) => (typeof v === 'object' ? Object.keys(v).length : v)));
-      written = writeConfig({}, now, local());
-      await vscode.workspace.fs.writeFile(uri, Buffer.from(written));
-      c.source(root).filesChanged();
-      await postFine();
-    }
+    if (!(await shared())) await keep(await settings());
     await vscode.window.showTextDocument(uri, { viewColumn: vscode.ViewColumn.Beside, preview: false });
   };
   const openSettings = async () => {
@@ -119,6 +133,7 @@ export function registerTranslations(c: Context): vscode.Disposable & { report()
       await postFine();
       mark(next);
       post({ type: 'report', report: next });
+      if (!next.rows.length && !setup && !offered && (await shared()) !== 'broken') void openSetup();
     } catch (e) {
       if (now === run) void vscode.window.showErrorMessage(`Could not read the translations: ${e instanceof Error ? e.message : e}`);
     }
@@ -127,7 +142,65 @@ export function registerTranslations(c: Context): vscode.Disposable & { report()
     // A hidden page costs nothing: it reads the files once it is seen again.
     if (!panel?.visible) return void (stale = true);
     clearTimeout(timer);
-    timer = setTimeout(() => void refresh(), 400);
+    timer = setTimeout(() => {
+      void refresh();
+      void setup?.scan().catch(failed);
+    }, 400);
+  };
+  const failed = (e: unknown) => void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+
+  const openSetup = async () => {
+    offered = true;
+    const now = await shared();
+    if (now === 'broken') throw new Error(`${FILE} is not valid JSON. Correct it first.`);
+    setup?.close();
+    setup = new TranslationSetup(c.source(root), await settings(), !!now, state => post({ type: 'setup', state }));
+    await setup.scan();
+  };
+  const closeSetup = () => {
+    setup?.close();
+    setup = undefined;
+    post({ type: 'setup' });
+  };
+  /** One translation file tells where those of the other languages are. */
+  const addFiles = async (now: TranslationSetup) => {
+    const picked = await vscode.window.showOpenDialog({ title: 'A Translation File', openLabel: 'Use This File', defaultUri: vscode.Uri.file(root), filters: { Translations: ['po', 'json', 'lua', 'csv', 'tsv'] } });
+    if (!picked?.length) return;
+    const path = c.source(root).toResource(picked[0].fsPath);
+    if (!(await c.source(root).own()).includes(path)) throw new Error('This file is not in the project, or .defignore leaves it out.');
+    const found = patternsOf(path);
+    if (found[0]?.sure ? await now.addFiles(found[0].pattern) : await now.addFiles(path)) return;
+    const pattern = found[0]?.sure ? undefined : await vscode.window.showQuickPick(found.map(f => ({ label: f.lang, description: f.pattern })), { title: 'Which part of the path names the language?', placeHolder: path });
+    if (found.length && !found[0].sure && !pattern) return;
+    if (!pattern || !(await now.addFiles(pattern.description))) throw new Error(`No texts could be read from ${path.slice(1)}.`);
+  };
+  const doSetup = async (m: SetupAction) => {
+    if (m.do === 'open') return openSetup();
+    const now = setup;
+    if (!now) return;
+    if (m.do === 'close') closeSetup();
+    else if (m.do === 'set') await now.set(m.settings);
+    else if (m.do === 'data') await now.setData(m.file, m.fields);
+    else if (m.do === 'addFiles') await addFiles(now);
+    else if (m.do === 'save') {
+      await keep(now.state.draft);
+      closeSetup();
+      await refresh();
+    } else if (m.do === 'create') {
+      const made = starter(m);
+      const source = c.source(root);
+      const uris = Object.entries(made.files).map(([p, text]) => [p, vscode.Uri.file(source.toFile(p)!), text] as const);
+      // All or nothing, and never over what is there.
+      for (const [p, uri] of uris) if (await vscode.workspace.fs.stat(uri).then(() => true, () => false)) throw new Error(`${p.slice(1)} is there already. Choose another folder.`);
+      for (const [, uri, text] of uris) await vscode.workspace.fs.writeFile(uri, Buffer.from(text));
+      source.filesChanged();
+      const draft = { ...now.state.draft, files: [made.pattern], sourceLanguage: m.source.trim() };
+      await keep(draft);
+      now.close();
+      setup = new TranslationSetup(source, draft, true, state => post({ type: 'setup', state }));
+      setup.state.created = made;
+      await Promise.all([setup.scan(), refresh()]);
+    }
   };
 
   /** Lets the user pick the places in a data file that hold texts, and keeps them in the settings. */
@@ -169,12 +242,13 @@ export function registerTranslations(c: Context): vscode.Disposable & { report()
     try {
       await handle(m);
     } catch (e) {
-      void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+      failed(e);
     }
   };
   const handle = async (m: FromTranslations) => {
     if (m.type === 'ready') {
       await postFine();
+      if (setup) post({ type: 'setup', state: setup.state });
       if (report && !stale) post({ type: 'report', report });
       else if (!report || stale) await refresh();
     } else if (m.type === 'refresh') {
@@ -182,6 +256,7 @@ export function registerTranslations(c: Context): vscode.Disposable & { report()
       await refresh();
     } else if (m.type === 'settings') await openSettings();
     else if (m.type === 'share') await share();
+    else if (m.type === 'setup') await doSetup(m.do);
     else if (m.type === 'data') await chooseData(m.choice);
     else if (m.type === 'fine') {
       const toggle = (ids: string[]) => (m.on ? [...ids, m.id] : ids.filter(i => i !== m.id));
@@ -207,6 +282,7 @@ export function registerTranslations(c: Context): vscode.Disposable & { report()
     panel?.dispose();
     root = chosen;
     report = undefined;
+    offered = false;
     const dist = vscode.Uri.joinPath(c.extension.extensionUri, 'dist');
     const page = (panel = vscode.window.createWebviewPanel(SECTION, 'Translations', vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [dist], enableFindWidget: false }));
     const src = (name: string) => page.webview.asWebviewUri(vscode.Uri.joinPath(dist, name));
@@ -230,6 +306,8 @@ export function registerTranslations(c: Context): vscode.Disposable & { report()
       clearTimeout(timer);
       run++;
       watching?.dispose();
+      setup?.close();
+      setup = undefined;
       panel = watching = report = undefined;
       problems.clear();
     });
@@ -241,5 +319,5 @@ export function registerTranslations(c: Context): vscode.Disposable & { report()
     command.dispose();
     panel?.dispose();
     problems.dispose();
-  }), { report: () => report, receive });
+  }), { report: () => report, setup: () => setup, receive });
 }

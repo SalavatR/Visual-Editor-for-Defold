@@ -5,6 +5,8 @@ import { leaves, parseCsv, parseJson, parseLua } from '../src/core/textData';
 import { buildTable, isLanguage, languageOf, matchPattern, parsePo, placeholders } from '../src/core/translations';
 import { chooseFields, CONFIG, markId, markOfId, parseConfig, TranslationSettings, writeConfig } from '../src/core/translationConfig';
 import { dataUses, findUses } from '../src/core/translationUses';
+import { FunctionSearch, isSureFunction, patternsOf, Start, starter } from '../src/core/translationSetup';
+import { SetupState, TranslationSetup } from '../src/host/translationSetup';
 import { checkTranslations, findData, isSure } from '../src/host/translations';
 
 const memory = (files: Record<string, string>) => ({ own: async () => Object.keys(files), readText: async (p: string) => files[p], readBytes: async (): Promise<Uint8Array | undefined> => undefined });
@@ -245,4 +247,67 @@ test('several entries for one data file, with properties of the project itself',
   assert.deepEqual(chooseFields([], '/d.json', ['c']), [{ file: '/d.json', fields: ['c'] }]);
   const r = await check({ '/lang/en.json': '{"k":"v"}', '/lang/ru.json': '{"k":"w"}', '/d.json': '{"b":"x","c":"y"}' }, { texts });
   assert.deepEqual(r.absent.map(a => a.key).sort(), ['x', 'y']);
+});
+
+test('functions and tables that take texts are found by the texts', () => {
+  const find = (keys: string[], ...code: string[]) => {
+    const s = new FunctionSearch(new Set(keys));
+    for (const c of code) s.add(c, new Set());
+    return s.result().map(f => [f.name, f.known, f.calls, isSureFunction(f)]);
+  };
+  const keys = ['play', 'stop', 'day', 'Go home'];
+  assert.deepEqual(find(keys, 'loc.get("play") loc.get("stop", 1) loc.get "day" hash("play") msg.post("play") x.f(a, "play")'), [['loc.get', 3, 3, true]]);
+  assert.deepEqual(find(keys, 'self:tr("Go home") item.get("play") item.get("a") item.get("b")'), [['self.tr', 1, 1, true], ['item.get', 1, 3, false]]);
+  // Texts taken from a table, also under other names.
+  const tree = ['journal.title', 'journal.rare', 'map.north', 'ok'];
+  assert.deepEqual(find(tree, 'local l10n = require("view.l10n")\nlocal text = l10n.text\nput(l10n.text.ok, text.map.north)\nlocal j = text.journal\nput(j.title, j.rare:upper())', 'local text = require("view.l10n").text\nput(text.ok)')[0].slice(0, 1), ['l10n.text.*']);
+  assert.deepEqual(find(tree, 'self.ok = 1 self.a() print(self.b, self.c, self.ok)'), []);
+});
+test('one translation file tells where the others are', () => {
+  assert.deepEqual(patternsOf('/data/de/ui.json').map(p => p.pattern), ['/data/{lang}/ui.json']);
+  assert.deepEqual(patternsOf('/data/texts_russian.json').map(p => [p.pattern, p.lang, p.sure]).slice(0, 2), [['/data/texts_{lang}.json', 'russian', false], ['/data/{lang}_russian.json', 'texts', false]]);
+});
+test('the first files of every format are read by the page', async () => {
+  for (const format of ['json', 'lua', 'csv', 'po'] as Start['format'][]) {
+    const s = starter({ format, folder: 'data/my texts/', source: 'en', languages: ['de', 'pt-BR', 'en'] });
+    const r = await check(s.files, { files: [s.pattern], sourceLanguage: 'en' });
+    assert.deepEqual([r.languages, r.source, r.rows.length, r.rows[0].source, r.rows[0].missing, r.unreadable], [['de', 'en', 'pt-BR'], 'en', 1, 'Hello!', ['de', 'pt-BR'], []], format);
+    if (format !== 'po') assert.deepEqual(uses(s.code), [['text', 'hello']], format);
+  }
+  for (const bad of [{ folder: '../x' }, { folder: '/' }, { source: '' }, { languages: ['german'] }]) assert.throws(() => starter({ format: 'json', folder: '/lang', source: 'en', languages: [], ...bad }), JSON.stringify(bad));
+});
+test('the setup suggests, takes changes and keeps what was set', async () => {
+  const files: Record<string, string> = {
+    '/lang/en.json': '{"play":"Play","stop":"Stop","day":"Day"}', '/lang/ru.json': '{"play":"Играть"}', '/other/texts/a_en.json': '{"x":"X"}', '/other/texts/a_ru.json': '{"x":"Х"}',
+    '/words/russian.json': '{"w":"Слово"}',
+    '/m.lua': 'T("play") T("stop") T("day") T("lost")', '/d.json': '{"q":[{"t":"play"},{"t":"stop"},{"t":"day"},{"t":"play"}]}',
+  };
+  const none: TranslationSettings = { files: [], sourceLanguage: '', functions: [], texts: [], fonts: {} };
+  const shown: SetupState[] = [];
+  const start = async (settings = none, exists = false) => {
+    const s = new TranslationSetup(memory(files), settings, exists, x => shown.push(structuredClone(x)));
+    await s.scan();
+    return s;
+  };
+  const s = await start();
+  assert.equal(none.functions.length, 0);
+  assert.deepEqual([s.state.busy, s.state.files.map(f => [f.pattern, f.texts, f.on]), s.state.draft.texts], [false, [['/lang/{lang}.json', 3, true], ['/other/texts/a_{lang}.json', 1, true]], [{ file: '/d.json', fields: ['q.*.t'] }]]);
+  assert.ok(shown.some(x => x.busy && !x.data), 'what is known is shown while the rest is looked for');
+  await s.set({ functions: ['T'] });
+  assert.equal(s.state.summary.absent, 1);
+  await s.set({ files: ['/lang/{lang}.json'] });
+  assert.deepEqual([s.state.draft.files, s.state.summary.texts, s.state.draft.functions], [['/lang/{lang}.json'], 3, ['T']]);
+  assert.equal(await s.addFiles('/nothing/{lang}.json'), false);
+  assert.equal(await s.addFiles('/words/{lang}.json'), true);
+  assert.deepEqual(s.state.files.map(f => f.on), [true, false, true]);
+  await s.set({ files: ['/lang/{lang}.json', '/other/texts/a_{lang}.json'] });
+  assert.deepEqual(s.state.draft.files, [], 'as found is no setting');
+  await s.set({ functions: [] });
+  await s.scan();
+  assert.deepEqual(s.state.draft.functions, [], 'what was taken out does not come back');
+  // Settings that are there are not guessed over.
+  assert.deepEqual((await start({ ...none, sourceLanguage: 'ru' }, true)).state.draft, { ...none, sourceLanguage: 'ru' });
+  const empty = new TranslationSetup(memory({}), none, false, () => {});
+  await empty.scan();
+  assert.deepEqual([empty.state.busy, empty.state.files], [false, []]);
 });

@@ -92,6 +92,7 @@ export function parseConfig(text: string): Config | undefined {
 export function writeConfig(raw: Raw, settings: Partial<TranslationSettings>, fine: string[]): string {
   const rest: Raw = { ...raw, ...settings };
   delete rest.fine;
+  for (const k of Object.keys(rest)) if (rest[k] === undefined) delete rest[k];
   const marks = [...new Set(fine)].sort().map(markOfId).filter(m => m !== undefined);
   const head = JSON.stringify(rest, undefined, 2).slice(0, -1).trimEnd();
   return `${head}${Object.keys(rest).length ? ',' : ''}\n  "fine": [${marks.map(m => `\n    ${JSON.stringify(m)}`).join(',')}${marks.length ? '\n  ' : ''}]\n}\n`;

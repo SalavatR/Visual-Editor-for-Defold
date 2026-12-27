@@ -37,3 +37,31 @@ select { color: var(--vscode-dropdown-foreground); background: var(--vscode-drop
 .details > .marks { justify-content: flex-start; margin-top: 4px; }
 .places { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; }
 .places code { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--vscode-editor-font-family); }
+[hidden] { display: none !important; }
+button.primary { color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
+button.primary:hover { background: var(--vscode-button-hoverBackground); }
+button:disabled { opacity: 0.5; cursor: default; }
+.setup { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.steps { flex: 1; overflow: auto; padding: 16px 24px; }
+.steps > * { max-width: 860px; }
+.steps h1 { margin: 0 0 4px; font-size: 1.5em; font-weight: 600; }
+.steps h2 { margin: 0 0 4px; font-size: 1.1em; font-weight: 600; }
+.steps p { margin: 0 0 8px; }
+.steps section { margin-top: 24px; }
+.tag { margin-left: 8px; font-size: 0.85em; font-weight: 400; color: var(--vscode-descriptionForeground); }
+.choice { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 8px; padding: 3px 0; align-items: baseline; }
+.choice input { margin: 0; position: relative; top: 2px; }
+.choice > :nth-child(n+3) { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.choice code { overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family); }
+.steps summary { padding: 4px 0; cursor: pointer; }
+.steps details > .choice { margin-left: 16px; }
+.fontRows { display: grid; grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px; align-items: center; }
+.fontRows select { width: 100%; max-width: none; }
+.form { display: grid; grid-template-columns: max-content minmax(0, 420px); gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+.steps pre { margin: 8px 0; padding: 10px 12px; overflow: auto; font-family: var(--vscode-editor-font-family); background: var(--vscode-textCodeBlock-background); }
+.notice { padding: 12px 16px; border: 1px solid var(--vscode-panel-border); }
+.result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 24px; border-top: 1px solid var(--vscode-panel-border); }
+.result .numbers { flex: 1; min-width: 240px; }
+@media (max-width: 520px) { .steps { padding: 12px; } .fontRows, .form { grid-template-columns: minmax(0, 1fr); } }
+.setup button:not(.primary) { border-color: var(--vscode-button-border, var(--vscode-panel-border)); }
+.form select { width: 100%; max-width: none; }

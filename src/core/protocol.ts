@@ -159,5 +159,10 @@ export type ToWebview =
 export type DialogEvent = { closed: true } | { handler: string; value?: string | number | boolean | null };
 
 /** The page with all translations. */
-export type FromTranslations = { type: 'ready' } | { type: 'refresh' } | { type: 'settings' } | { type: 'share' } | { type: 'data'; choice?: { file: string; fields: string[] } } | { type: 'open'; path: string; offset: number } | { type: 'open'; path: string; line: number; column: number } | { type: 'fine'; id: string; on: boolean };
-export type ToTranslations = { type: 'busy' } | { type: 'report'; report: import('../host/translations').Report } | { type: 'fine'; ids: string[]; /** Kept in the file of the project. */ shared: boolean };
+export type FromTranslations = { type: 'ready' } | { type: 'refresh' } | { type: 'settings' } | { type: 'share' } | { type: 'setup'; do: SetupAction } | { type: 'data'; choice?: { file: string; fields: string[] } } | { type: 'open'; path: string; offset: number } | { type: 'open'; path: string; line: number; column: number } | { type: 'fine'; id: string; on: boolean };
+export type SetupAction =
+  | { do: 'open' | 'close' | 'save' | 'addFiles' }
+  | { do: 'set'; settings: Partial<import('./translationConfig').TranslationSettings> }
+  | { do: 'data'; file: string; fields: string[] }
+  | ({ do: 'create' } & import('./translationSetup').Start);
+export type ToTranslations = { type: 'setup'; state?: import('../host/translationSetup').SetupState } | { type: 'busy' } | { type: 'report'; report: import('../host/translations').Report } | { type: 'fine'; ids: string[]; /** Kept in the file of the project. */ shared: boolean };
