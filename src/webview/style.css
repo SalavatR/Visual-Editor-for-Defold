@@ -20,6 +20,8 @@ input[type="color"] { padding: 0 1px; width: 30px; flex: none; height: 24px; }
 .stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .viewport { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .viewport canvas { position: absolute; inset: 0; outline: none; }
+.no-picture { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 24px 24px; text-align: center; background: var(--vscode-editor-background); }
+.no-picture p { margin: 4px 0; max-width: 520px; }
 .toolbar { position: absolute; z-index: 1; top: 8px; left: 8px; display: flex; flex-wrap: wrap; gap: 8px; }
 .toolbar .group { display: flex; gap: 2px; padding: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; }
 .divider { width: 5px; margin: 0 -2px; z-index: 2; cursor: col-resize; flex: none; }

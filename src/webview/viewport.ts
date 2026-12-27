@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { h } from './dom';
 import { BATCHED, Batches, inOrder } from './batch';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
@@ -119,7 +120,10 @@ function pictureOf(bitmap: ImageBitmap): THREE.Texture {
 
 // Flat pictures look the same from both sides, so their materials have `forceSinglePass`: three.js would draw them twice.
 export class Viewport {
-  private renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
+  private canvas = document.createElement('canvas');
+  /** Missing when the page gets no WebGL: then all but the picture still works. */
+  private renderer?: THREE.WebGLRenderer;
+  private notice = h('div', { class: 'no-picture', role: 'alert', hidden: true });
   private scene = new THREE.Scene();
   private content = new THREE.Group();
   private ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200000);
@@ -209,10 +213,16 @@ export class Viewport {
   private height = 1;
 
   constructor(private el: HTMLElement, private cb: Callbacks) {
-    this.renderer.setPixelRatio(devicePixelRatio);
+    try {
+      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true, stencil: true });
+    } catch (e) {
+      console.error(e);
+      this.explain('The picture cannot be drawn: WebGL 2 is not available here.');
+    }
+    this.renderer?.setPixelRatio(devicePixelRatio);
     this.scene.matrixWorldAutoUpdate = false;
-    this.renderer.setTransparentSort(inOrder);
-    this.renderer.debug.onShaderError = () => {
+    this.renderer?.setTransparentSort(inOrder);
+    if (this.renderer) this.renderer.debug.onShaderError = () => {
       const path = this.drawing;
       if (this.unusable.has(path)) return;
       this.unusable.add(path);
@@ -220,22 +230,24 @@ export class Viewport {
       this.ready.clear();
       setTimeout(() => this.again());
     };
-    el.append(this.renderer.domElement);
+    el.append(this.canvas, this.notice);
     // The graphics card has lost all pictures, and the page has none to give it again.
-    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+    this.canvas.addEventListener('webglcontextlost', () => this.explain('The connection to the graphics card was lost. If the picture does not come back, close this file and open it again.'));
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.notice.hidden = true;
       this.forget(new Changed());
       this.again();
     });
     // Light and shadow need something to fall on: the canvas is opaque, in the color of the page.
     const paper = () => {
       const color = getComputedStyle(document.body).backgroundColor;
-      if (/^rgb\(/.test(color)) this.renderer.setClearColor(new THREE.Color(color), 1);
+      if (/^rgb\(/.test(color)) this.renderer?.setClearColor(new THREE.Color(color), 1);
       this.render();
     };
     new MutationObserver(paper).observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
     new MutationObserver(paper).observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
     paper();
-    const dom = this.renderer.domElement;
+    const dom = this.canvas;
     this.grid.renderOrder = -1000;
     this.grid.frustumCulled = false;
     const sun = new THREE.DirectionalLight(0xffffff, 2);
@@ -304,6 +316,13 @@ export class Viewport {
   }
   private spaceDown = false;
 
+  /** Says why there is no picture, in its place. */
+  private explain(message: string) {
+    this.notice.replaceChildren(h('p', {}, message), h('p', {}, 'The lists and properties at the side still work.'),
+      ...(/Linux/.test(navigator.userAgent) ? [h('p', {}, 'On Linux it can help to start VS Code with ', h('code', {}, 'code --ozone-platform=x11'), '.')] : []));
+    this.notice.hidden = false;
+  }
+
   // ---- camera ------------------------------------------------------------
 
   get is3d() {
@@ -367,7 +386,7 @@ export class Viewport {
   private resize() {
     this.width = Math.max(1, this.el.clientWidth);
     this.height = Math.max(1, this.el.clientHeight);
-    this.renderer.setSize(this.width, this.height);
+    this.renderer?.setSize(this.width, this.height);
     Object.assign(this.ortho, { left: -this.width / 2, right: this.width / 2, top: this.height / 2, bottom: -this.height / 2 });
     this.persp.aspect = this.width / this.height;
     this.ortho.updateProjectionMatrix();
@@ -447,7 +466,7 @@ export class Viewport {
       // In 3D the order changes with every turn of the camera, and the nodes of a GUI have a place of their own each.
       this.batches.update(this.content, this.is3d || this.gui || this.flat < MANY ? undefined : this.camera, this.changed);
       this.changed = false;
-      this.renderer.render(this.scene, this.camera);
+      this.renderer?.render(this.scene, this.camera);
       // Not earlier: the new materials take over the programs of the old ones.
       for (const t of this.trash.splice(0)) t.dispose();
     });
@@ -1675,7 +1694,7 @@ export class Viewport {
     return [[l, b], [r, b], [r, t], [l, t]].map(([x, y]) => new THREE.Vector3(x, y, 0));
   }
   private pointer(e: PointerEvent) {
-    const r = this.renderer.domElement.getBoundingClientRect();
+    const r = this.canvas.getBoundingClientRect();
     return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
   }
   /** The pointer in the plane of a node. */
@@ -1758,7 +1777,7 @@ export class Viewport {
     const was = object?.userData.shape as Shape | undefined;
     this.resizing = { g, x: near.h.x, y: near.h.y, corners, now: corners, ...(object && was && { shape: { object, was, now: was } }) };
     this.orbit.enabled = false;
-    this.renderer.domElement.setPointerCapture(e.pointerId);
+    this.canvas.setPointerCapture(e.pointerId);
     return true;
   }
   private dragSize(e: PointerEvent) {
@@ -1903,7 +1922,7 @@ export class Viewport {
 
   private pick(e: PointerEvent) {
     if (this.gui) return this.pickGui(e);
-    const r = this.renderer.domElement.getBoundingClientRect();
+    const r = this.canvas.getBoundingClientRect();
     const ray = new THREE.Raycaster();
     ray.layers.enable(BATCHED);
     ray.params.Points!.threshold = 11 * this.worldPerPixel();

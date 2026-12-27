@@ -15,7 +15,7 @@ public class SchemaBridge {
         StringBuilder b = new StringBuilder("\"");
         for (char c : s.toCharArray()) {
             if (c == '"' || c == '\\') b.append('\\').append(c);
-            else if (c < 32) b.append(String.format("\\u%04x", (int) c));
+            else if (c < 32) b.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
             else b.append(c);
         }
         return b.append('"').toString();
@@ -59,7 +59,7 @@ public class SchemaBridge {
             String s2 = "";
             for (FieldDescriptor f : d.getFields()) {
                 out.append(s2).append("\n  {\"name\":").append(q(f.getName())).append(",\"num\":").append(f.getNumber())
-                   .append(",\"type\":").append(q(f.getType().name().toLowerCase()));
+                   .append(",\"type\":").append(q(f.getType().name().toLowerCase(Locale.ROOT)));
                 s2 = ",";
                 if (f.isRepeated()) out.append(",\"repeated\":true");
                 if (f.isRequired()) out.append(",\"required\":true");

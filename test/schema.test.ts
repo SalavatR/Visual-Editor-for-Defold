@@ -85,5 +85,7 @@ test('unknown fields go through a merge', () => {
 
 test('an answer that is not a field list is not used', () => {
   assert.ok(isSchema(data));
-  for (const bad of [undefined, null, {}, { messages: {} }, { messages: { [NODE]: [] }, enums: {} }, []]) assert.equal(isSchema(bad), false);
+  // What Java makes of STRING in lower case on a Turkish system.
+  const turkish = JSON.parse(JSON.stringify(data).replaceAll('"type":"string"', '"type":"strıng"'));
+  for (const bad of [turkish, undefined, null, {}, { messages: {} }, { messages: { [NODE]: [] }, enums: {} }, []]) assert.equal(isSchema(bad), false);
 });

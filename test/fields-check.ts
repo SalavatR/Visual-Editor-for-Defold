@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { applyOp, Op, Path, Value } from '../src/core/edit';
 import { describe, Section } from '../src/core/properties';
 import { Resources } from '../src/core/resources';
@@ -40,6 +40,9 @@ async function main() {
       const schema = await installedSchema(defold, storage, classes);
       assert.ok(schema, 'no answer from Defold');
       const time = Date.now() - started;
+      // Turkish has another lower case for I.
+      const turkish = execFileSync(defold.java, ['-Duser.language=tr', '-cp', [classes, defold.jar].join(delimiter), 'SchemaBridge'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+      assert.deepEqual(JSON.parse(turkish), schema, 'the fields depend on the language of the system');
       useSchema(schema, defold.version);
       let count = 0;
       const write = (type: string, text: string) => writeFileSync(join(folder, `${type}@${count++}`), text);

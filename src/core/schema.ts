@@ -18,9 +18,12 @@ export interface Schema {
   messages: Record<string, FieldDef[]>;
   enums: Record<string, [string, string][]>;
 }
+/** All types that protobuf has. A field of any other type would be written as a number. */
+const TYPES = new Set(['double', 'float', 'int32', 'int64', 'uint32', 'uint64', 'sint32', 'sint64', 'fixed32', 'fixed64', 'sfixed32', 'sfixed64', 'bool', 'string', 'bytes', 'enum', 'message', 'group']);
 export function isSchema(data: unknown): data is Schema {
   const s = data as Schema | undefined;
-  return !!s?.messages?.['dmGuiDDF.NodeDesc']?.length && !!s.messages['dmGameObjectDDF.CollectionDesc']?.length && !!s.enums;
+  return !!s?.messages?.['dmGuiDDF.NodeDesc']?.length && !!s.messages['dmGameObjectDDF.CollectionDesc']?.length && !!s.enums
+    && Object.values(s.messages).every(fields => fields.every(f => TYPES.has(f.type)));
 }
 const bundled = data as unknown as Schema;
 const messages: Schema['messages'] = {};

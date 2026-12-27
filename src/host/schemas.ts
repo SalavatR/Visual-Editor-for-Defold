@@ -5,7 +5,7 @@ import { isSchema, Schema } from '../core/schema';
 import type { DefoldInstall } from './defold';
 
 /** Raise when `SchemaBridge` prints something else than before. */
-const FORMAT = 1;
+const FORMAT = 2;
 const running = new Map<string, Promise<Schema | undefined>>();
 
 /**

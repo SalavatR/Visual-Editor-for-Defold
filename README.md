@@ -6,7 +6,9 @@ Visual editors for [Defold](https://defold.com) projects, for people who like to
 
 ## Getting started
 
-**Supported systems:** so far tested only on macOS. There is code for Windows and Linux, but nobody has tried it there yet, so expect problems.
+**Supported systems:** so far tested only on macOS. There is code for Windows and Linux, but it is hardly tried there, so expect problems.
+
+**No picture on Linux?** If a scene stays empty, or says that WebGL 2 is not available, start VS Code with `code --ozone-platform=x11`. This has helped on KDE.
 
 1. Install the extension: open the Extensions view, search for **Visual Editor for Defold** and press **Install**. VS Code gets it from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=SalavatR.visual-editor-for-defold); Cursor, Windsurf, VSCodium and other compatible editors get it from [Open VSX](https://open-vsx.org/extension/SalavatR/visual-editor-for-defold). Or download the `.vsix` file of a [release](https://github.com/SalavatR/Visual-Editor-for-Defold/releases) and run **Extensions: Install from VSIX…** in the Command Palette.
 2. Open a folder that contains `game.project`. The first time, **Defold: Setup** opens. You get back to it with that command, or by clicking the Defold version in the status bar.
