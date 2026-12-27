@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.31.0
 
 - **The Defold output has colors made for it**: errors and warnings stand out as whole lines, and stack traces, places in scripts, `pprint` tables, hashes, URLs and vectors are easy to tell apart. The colors come from your theme.
 - Places such as `main/hero.script:12` in the Defold output open the file at that line with Cmd/Ctrl + click.
