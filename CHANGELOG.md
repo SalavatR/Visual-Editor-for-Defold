@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Animations of sprites and GUI nodes** play in scenes and in the GUI editor with **Play** (`P`), with the speed, order and start they have in the game.
 - `print("WARNING: text")` and `print("ERROR: text")` stand out in the Defold output like the warnings and errors of the engine, so a script can report a problem and go on.
 
 ## 0.31.0

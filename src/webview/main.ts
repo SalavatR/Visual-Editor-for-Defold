@@ -2,6 +2,7 @@ import type { Path } from '../core/edit';
 import { Changed } from '../core/paths';
 import type { SpineRequest, ToHost, ToWebview } from '../core/protocol';
 import type { SceneNode } from '../core/scene';
+import type { Flipbook } from '../core/flipbook';
 import type { Section } from '../core/properties';
 import type { Atlas } from '../core/atlas';
 import { AtlasView } from './atlas';
@@ -117,7 +118,7 @@ function showError(message: string) {
 let onBusy: ((text: string) => void) | undefined;
 let onCompare: ((changes: Record<string, Change> | null) => void) | undefined;
 let onPeer: ((m: { view?: View; selection?: string[] }) => void) | undefined;
-let onScene: ((nodes: SceneNode[], gui?: GuiInfo, effect?: ParticleInfo) => void) | undefined;
+let onScene: ((nodes: SceneNode[], gui?: GuiInfo, effect?: ParticleInfo, flipbooks?: Record<string, Flipbook>) => void) | undefined;
 let onProperties: ((s: Section[]) => void) | undefined;
 let onReveal: ((ids: string[], under: Path, paths?: Path[]) => void) | undefined;
 let onAtlas: ((a: Atlas) => void) | undefined;
@@ -402,7 +403,7 @@ function startScene(ext: string, embeddable: string[], readonly: boolean) {
     if (changed.any('material', 'vp', 'fp', 'glsl')) void trials.show(materialsOf(selected()), true);
   };
   onReveal = (ids, under, list) => (reveal = { ids, under: JSON.stringify(under), ...(list && { paths: list.map(p => JSON.stringify(p)) }) });
-  onScene = (next, info, effect) => {
+  onScene = (next, info, effect, flipbooks) => {
     nodes = next;
     gui = info;
     updateLayouts();
@@ -418,7 +419,7 @@ function startScene(ext: string, embeddable: string[], readonly: boolean) {
     selection = selection.filter(k => byKey.has(k));
     outline.update(nodes, selection, !!reveal);
     reveal = undefined;
-    viewport.setScene(nodes, gui, effect);
+    viewport.setScene(nodes, gui, effect, flipbooks);
     play.hidden = !viewport.animated;
     timeline.hidden = !effect?.emitters.length;
     if (effect) {
@@ -695,7 +696,7 @@ addEventListener('message', (e: MessageEvent<ToWebview>) => {
   const m = e.data;
   switch (m.type) {
     case 'init': return m.mode === 'scene' ? startScene(m.ext, m.embeddable, !!m.readonly) : m.mode === 'atlas' ? startAtlas(!!m.readonly) : m.mode === 'spine' ? startSpine(!!m.readonly) : m.mode === 'tiles' ? startTiles(!!m.readonly, m.ext) : m.mode === 'settings' ? startSettings(!!m.readonly) : startForm(!!m.readonly, m.ext);
-    case 'scene': return onScene?.(m.nodes, m.gui, m.particles);
+    case 'scene': return onScene?.(m.nodes, m.gui, m.particles, m.flipbooks);
     case 'atlas': return onAtlas?.(m.atlas);
     case 'material': return onMaterial?.(m.material, m.characters);
     case 'settings': return onSettings?.(m.form);

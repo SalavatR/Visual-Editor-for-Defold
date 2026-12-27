@@ -4,6 +4,7 @@ import * as atlas from '../core/atlas';
 import * as tp from '../core/tpatlas';
 import { buildTpAtlas } from '../core/tpatlas';
 import { addTileAnimation, buildTileMap, buildTileSource, HullJob, hullJob, paint, readHulls, setGroup, showLayer } from '../core/tiles';
+import { flipbooksOf } from '../core/flipbook';
 import { buildGui, describeGuiNode, flatten } from '../core/gui';
 import * as gui from '../core/guiOps';
 import { buildMaterial, MaterialPreview, FontJob, fontJob, SceneText, ShaderJob, textJob, TextJob } from '../core/material';
@@ -170,7 +171,9 @@ export class EditorSession {
     }
     if (this.isScene) {
       if (this.layout && !all(this.root, 'layouts').some(l => str(l.msg, 'name') === this.layout)) this.layout = '';
-      const built = this.isGui ? await buildGui(this.res, this.root, this.resource, this.layout) : this.isParticles ? await fx.buildParticles(this.res, this.root, this.resource) : { nodes: await buildScene(this.res, this.root, this.ext, this.resource) };
+      const scene = this.isGui ? await buildGui(this.res, this.root, this.resource, this.layout) : this.isParticles ? await fx.buildParticles(this.res, this.root, this.resource) : { nodes: await buildScene(this.res, this.root, this.ext, this.resource) };
+      const flipbooks = await flipbooksOf(this.res, scene.nodes);
+      const built = { ...scene, ...(flipbooks && { flipbooks }) };
       if (ticket !== this.refreshing) return;
       if (this.shows(built)) return void (await this.sendProperties());
       this.nodes = built.nodes;

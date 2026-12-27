@@ -171,6 +171,13 @@ export class Resources {
     });
   }
 
+  /** Where the pictures of an animation are held, one by one. Only atlases say so for each of them. */
+  async pivots(path: string, id: string): Promise<Frame['pivot'][]> {
+    if (extOf(path) !== 'atlas') return [];
+    const found = all(await this.message(path), 'animations').filter(a => str(a.msg, 'id') === id).pop();
+    return all(found?.msg, 'images').map(f => pivotIn(f.msg));
+  }
+
   skeleton(json: string) {
     return this.memo('spine:' + json, async () => {
       const data = await this.source.readBytes(json);
@@ -261,11 +268,13 @@ export function renamer(patterns: string): (name: string) => string {
   return name => pairs.reduce((n, [from, to = '']) => n.split(from.trim()).join(to.trim()), name);
 }
 
+/** Atlases measure the pivot from the top left corner, frames from the bottom left. */
+const pivotIn = (m: Message | undefined): [number, number] => [num(m, 'pivot_x', 0.5), 1 - num(m, 'pivot_y', 0.5)];
+
 function atlasFrames(msg: Message): Map<string, Frame> {
   const out = new Map<string, Frame>();
   const rename = renamer(str(msg, 'rename_patterns'));
-  // Atlases measure the pivot from the top left corner, frames from the bottom left.
-  const frame = (m: Message): Frame => ({ image: str(m, 'image'), pivot: [num(m, 'pivot_x', 0.5), 1 - num(m, 'pivot_y', 0.5)] });
+  const frame = (m: Message): Frame => ({ image: str(m, 'image'), pivot: pivotIn(m) });
   for (const f of all(msg, 'images')) if (f.msg) out.set(rename(baseName(str(f.msg, 'image'))), frame(f.msg));
   for (const f of all(msg, 'animations')) {
     const first = all(f.msg, 'images')[0]?.msg;

@@ -1,3 +1,4 @@
+import type { Flipbook } from './flipbook';
 import type { Op, Path } from './edit';
 import type { Inside, SceneNode } from './scene';
 import type { Section } from './properties';
@@ -109,7 +110,8 @@ export interface MergeView {
 
 export type ToWebview =
   | { type: 'init'; mode: 'scene' | 'atlas' | 'spine' | 'tiles' | 'settings' | 'form'; ext: string; embeddable: string[]; readonly?: boolean }
-  | { type: 'scene'; nodes: SceneNode[]; gui?: GuiInfo; particles?: ParticleInfo }
+  /** `flipbooks`: the animations that sprites and GUI nodes name. */
+  | { type: 'scene'; nodes: SceneNode[]; gui?: GuiInfo; particles?: ParticleInfo; flipbooks?: Record<string, Flipbook> }
   | { type: 'atlas'; atlas: Atlas }
   | { type: 'spineScene'; scene: SpineScene }
   | { type: 'tiles'; tiles: Tiles }

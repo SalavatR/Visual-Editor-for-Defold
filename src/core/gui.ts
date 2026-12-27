@@ -2,6 +2,7 @@ import { all, bool, Field, get, Message, num, parse, scalarOf, str, sub } from '
 import { signature } from './compare';
 import type { FieldView, Section } from './properties';
 import { section } from './properties';
+import { Flip, flipOf } from './flipbook';
 import { Look, lookOf } from './look';
 import { Frame, projectValue, Resources, SpineInfo } from './resources';
 import { ParticleInfo, readParticles } from './particles';
@@ -35,6 +36,7 @@ export interface GuiVisual {
   alpha: number;
   blend: string;
   frame?: Frame;
+  flip?: Flip;
   slice9?: number[];
   pie?: { inner: number; vertices: number; angle: number; rectangle: boolean };
   spine?: SpineInfo;
@@ -219,6 +221,8 @@ async function visualOf(res: Resources, n: FlatNode, alpha: number, material: st
       const frame = anim.length ? frames.get(anim.join('/')) : frames.size === 1 ? [...frames.values()][0] : undefined;
       if (!frame) throw new Error(`No animation "${anim.join('/')}" in ${path}`);
       visual.frame = frame;
+      const flip = anim.length ? await flipOf(res, path, anim.join('/')) : undefined;
+      if (flip) visual.flip = flip;
       if (str(msg, 'size_mode') === 'SIZE_MODE_AUTO') delete visual.size;
       const s9 = sub(msg, 'slice9');
       if (s9) visual.slice9 = ['x', 'y', 'z', 'w'].map(k => num(s9, k));

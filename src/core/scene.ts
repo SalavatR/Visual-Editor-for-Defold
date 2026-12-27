@@ -4,6 +4,7 @@ import { extOf, ROOT_TYPES } from './schema';
 import type { Path } from './edit';
 import { signature } from './compare';
 import { arcOf, buildGui, fontInfo, FontInfo, GuiVisual, PaintStep } from './gui';
+import { Flip, flipOf, nameOf } from './flipbook';
 import { attributeValues, Look, lookOf } from './look';
 import { ParticleInfo, readParticles } from './particles';
 import { Frame, Resources, SpineInfo, TileGridInfo, tileInfo } from './resources';
@@ -29,7 +30,7 @@ export interface ModelMaterial {
 }
 export type Visual =
   /** `more` are the other textures of the material, `sampler` is the name of the first. A picture they lack has no frame. */
-  | { kind: 'sprite'; frame: Frame; sampler?: string; more?: { sampler: string; frame?: Frame }[]; size?: [number, number]; slice9?: [number, number, number, number]; additive?: boolean; look?: Look }
+  | { kind: 'sprite'; frame: Frame; flip?: Flip; sampler?: string; more?: { sampler: string; frame?: Frame }[]; size?: [number, number]; slice9?: [number, number, number, number]; additive?: boolean; look?: Look }
   | { kind: 'label'; text: string; size: [number, number]; color: number[]; outline: number[]; shadow: number[]; pivot: string; lineBreak: boolean; font: FontInfo; material: string; leading: number; tracking: number; fontSize: number; arc?: [number, number]; blend: string }
   | { kind: 'model'; mesh: string; materials: ModelMaterial[]; clips?: Clip[]; animation: string }
   | { kind: 'shapes'; shapes: Shape[]; trigger: boolean }
@@ -117,13 +118,6 @@ function overriddenBy(m: Message): Set<string> {
 }
 /** Where overrides for the content of a referenced file go, and which there are. */
 type Owner = Inside & { has: Set<string> };
-
-/** The first name of a picture. Atlases are long and sprites are many: ask only when it matters. */
-function nameOf(frames: Map<string, Frame>, frame: Frame): string {
-  const place = JSON.stringify([frame.rect, frame.tile]);
-  for (const [name, f] of frames) if (f.image === frame.image && JSON.stringify([f.rect, f.tile]) === place) return name;
-  return '';
-}
 
 class Builder {
   constructor(private res: Resources) {}
@@ -280,11 +274,13 @@ class Builder {
           const f = (await this.res.frames(t.path).catch(() => undefined))?.get(own);
           return { sampler: t.sampler, ...(f && { frame: f }) };
         }));
+        const flip = await flipOf(this.res, texture, anim, { offset: num(m, 'offset'), rate: num(m, 'playback_rate', 1), others: textures.slice(1).map(t => t.path) });
         return {
           ...(more.length && { sampler: textures[0].sampler, more }),
           ...(look && { look }),
           kind: 'sprite',
           frame,
+          ...(flip && { flip }),
           ...(manual && { size: [num(size, 'x'), num(size, 'y')] as [number, number] }),
           ...(s9 && { slice9: vec4(s9, 0, 0) }),
           ...(/ADD/.test(str(m, 'blend_mode')) && { additive: true }),

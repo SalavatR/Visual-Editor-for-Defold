@@ -10,6 +10,7 @@ import type { Op, Path } from '../core/edit';
 import type { Change } from '../core/compare';
 import { GuiInfo, GuiVisual, guiScenes, PaintStep, paintTogether, pivotOf, placeNode } from '../core/gui';
 import type { FontInfo } from '../core/gui';
+import { flipAt, Flipbook } from '../core/flipbook';
 import type { Look } from '../core/look';
 import { readTexts, SceneText, SceneTexts } from '../core/material';
 import type { View } from '../core/protocol';
@@ -25,13 +26,28 @@ import { regions, Skeleton, skeletonOf } from '../core/spine';
 import { mixOf, variant } from '../core/spineMix';
 import { Bake, readBake } from '../core/spineBake';
 import type { SpineRequest } from '../core/protocol';
-import type { SpineInfo, TileGridInfo } from '../core/resources';
+import type { Frame, SpineInfo, TileGridInfo } from '../core/resources';
 import { ParticleStream, ParticleView } from './particles';
 import { SpineView } from './spine';
 import { BoneView, secondColor } from './bones';
 import { FPS, ParticleInfo } from '../core/particles';
 
+type Sprite = Extract<Visual, { kind: 'sprite' }>;
 export type Tool = 'translate' | 'rotate' | 'scale' | 'size';
+/** What an object is drawn with at one moment of its animation. */
+interface Picture {
+  objects: THREE.Object3D[];
+  /** Of a GUI node. */
+  size?: [number, number];
+}
+interface Flipping {
+  /** Gets the images before they are needed. */
+  prepare(): void;
+  /** Shows a moment, or the picture of the file. True when something changed. */
+  update(seconds?: number): boolean;
+  /** What was drawn and is not on show. */
+  waiting(): THREE.Object3D[];
+}
 interface Callbacks {
   bytes(path: string): Promise<Uint8Array | null>;
   select(key: string | null, additive: boolean): void;
@@ -150,7 +166,7 @@ export class Viewport {
   private selection: string[] = [];
   private dragStart = new Map<string, THREE.Matrix4>();
   private dragging = false;
-  private pending?: [SceneNode[], GuiInfo | undefined, ParticleInfo | undefined];
+  private pending?: Parameters<Viewport['setScene']>;
   private frameQueued = false;
   private framed = false;
   private loading = 0;
@@ -177,7 +193,7 @@ export class Viewport {
   private trash: { dispose(): void }[] = [];
   /** Some shader changes with time. */
   private moving = false;
-  private last?: [SceneNode[], GuiInfo | undefined, ParticleInfo | undefined];
+  private last?: Parameters<Viewport['setScene']>;
   /** A screen of another size than the GUI was made for. */
   private screen?: [number, number];
   private tool: Tool = 'translate';
@@ -197,6 +213,9 @@ export class Viewport {
   private particles: { view: ParticleView; icon?: THREE.Object3D }[] = [];
   /** Simulations by file, while playing. */
   private streams = new Map<string, { version: string; stream: ParticleStream }>();
+  /** The animations of sprites and GUI nodes, by name, and the objects that play them. */
+  private flipbooks: Record<string, Flipbook> = {};
+  private flips: Flipping[] = [];
   /** The effect that is being edited. */
   private effect?: ParticleInfo;
   private playing = false;
@@ -579,12 +598,13 @@ export class Viewport {
 
   // ---- content -----------------------------------------------------------
 
-  setScene(nodes: SceneNode[], gui?: GuiInfo, effect?: ParticleInfo) {
+  setScene(nodes: SceneNode[], gui?: GuiInfo, effect?: ParticleInfo, flipbooks: Record<string, Flipbook> = {}) {
     if (this.dragging) {
-      this.pending = [nodes, gui, effect];
+      this.pending = [nodes, gui, effect, flipbooks];
       return;
     }
-    this.last = [nodes, gui, effect];
+    this.last = [nodes, gui, effect, flipbooks];
+    this.flipbooks = flipbooks;
     this.generation++;
     this.flat = 0;
     this.dropSpines();
@@ -609,16 +629,9 @@ export class Viewport {
       else this.steps.set(s.key, [step]);
     });
     this.gizmo.detach();
-    this.content.traverse(o => {
-      const mesh = o as THREE.Mesh;
-      o.userData.dispose?.();
-      if (mesh.geometry && !o.userData.shared) mesh.geometry.dispose();
-      if (o.userData.ownMaterial) {
-        const m = mesh.material as THREE.MeshBasicMaterial;
-        if (o.userData.ownMap) m.map?.dispose();
-        m.dispose();
-      }
-    });
+    for (const f of this.flips) f.waiting().forEach(o => this.discard(o));
+    this.flips = [];
+    this.discard(this.content);
     this.content.clear();
     this.spines = [];
     this.boneViews = [];
@@ -632,6 +645,18 @@ export class Viewport {
     this.updateStreams();
     this.setSelection(this.selection);
     this.maybeFrame();
+  }
+  private discard(object: THREE.Object3D) {
+    object.traverse(o => {
+      const mesh = o as THREE.Mesh;
+      o.userData.dispose?.();
+      if (mesh.geometry && !o.userData.shared) mesh.geometry.dispose();
+      if (o.userData.ownMaterial) {
+        const m = mesh.material as THREE.MeshBasicMaterial;
+        if (o.userData.ownMap) m.map?.dispose();
+        m.dispose();
+      }
+    });
   }
   /** Fits the view once, after the first images have reported their size. */
   private maybeFrame() {
@@ -858,15 +883,7 @@ export class Viewport {
     const load = <T>(p: Promise<T>, use: (value: T) => void) => this.load(g, p, use);
     switch (v.kind) {
       case 'sprite':
-        if (v.more && this.wears(v.look)) {
-          this.addLayered(g, v, v.more);
-          break;
-        }
-        load(this.dressed(v.frame.image, v.look, 'node', v.frame.tile && { info: v.frame.tile, used: [v.frame.tile.index] }), ({ texture, w, h, shaded, spread }) => {
-          const alone = spread && v.frame.tile && spread.at.get(v.frame.tile.index);
-          const q = layoutFrame(alone ? { ...v.frame, tile: undefined, rect: { ...alone, rotated: false } } : v.frame, w, h, v.size, v.slice9);
-          g.add(shaded ? this.shadedMesh(shaded, v.look!, texture, q, v.additive ? 'ADD' : 'ALPHA') : this.mesh(q.positions, q.uvs, q.index, this.spriteMaterial(v.frame.image + (alone ? `#${v.frame.tile!.index}` : ''), texture, v.additive, v.look)));
-        });
+        this.addPicture(g, v, frame => (v.more && this.wears(v.look) ? this.layered(frame ? { ...v, ...frame } : v, frame?.more ?? v.more) : this.sprite(frame ? { ...v, ...frame } : v, frame?.tiles)));
         break;
       case 'tilemap':
         load(this.dressed(v.image, v.look, 'node', { info: v.info, used: v.layers.flatMap(l => l.cells.filter((_, i) => i % 4 === 2)) }), ({ texture, w, h, shaded, spread }) => {
@@ -919,30 +936,95 @@ export class Viewport {
         break;
     }
   }
-  /** A sprite whose shaders read several textures. */
-  private addLayered(g: THREE.Group, v: Extract<Visual, { kind: 'sprite' }>, more: NonNullable<Extract<Visual, { kind: 'sprite' }>['more']>) {
-    const others = Promise.all(more.map(m => (m.frame ? this.image(m.frame.image, { flip: true }).catch(() => undefined) : undefined)));
-    this.load(g, Promise.all([this.dressed(v.frame.image, v.look, 'sprite'), others]), ([first, images]) => {
-      const q = layoutFrame(v.frame, first.w, first.h, v.size, v.slice9);
-      const names = [v.sampler, ...more.map(m => m.sampler)];
-      const textures = [first.texture, ...images.map(i => i?.texture)];
-      const { shaded } = first;
-      const at = (name: string, i: number) => (names.includes(name) ? names.indexOf(name) : names.some(Boolean) ? -1 : i);
-      if (!shaded || shaded.shader.samplers.some((s, i) => at(s, i) < 0 || at(s, i) >= textures.length)) {
-        g.add(this.mesh(q.positions, q.uvs, q.index, this.spriteMaterial(v.frame.image, first.texture, v.additive, v.look)));
-        return;
-      }
-      // Where the same spot is in the other pictures. One that is missing has only its corner, as in the game.
-      const uvs = more.map((m, i) => q.units.flatMap((_, k) => {
-        const image = images[i];
-        if (k % 2 || !m.frame) return k % 2 ? [] : [0, 1];
-        if (!image) return [0, 1];
-        const p = framePixel(m.frame, image.w, image.h, q.units[k], q.units[k + 1]);
-        return [p.x / image.w, p.y / image.h];
-      }));
-      const material = shade(shaded, { textures: (s, i) => textures[at(s, i)] ?? plain(), blend: v.additive ? 'ADD' : 'ALPHA', constants: this.trials[v.look!.material], values: v.look!.values });
-      g.add(this.shaded(material, shadedGeometry(q.positions, q.uvs, q.index, shaded.shader, uvs), v.look!.material));
+  /** Draws a sprite or a GUI node, and the other pictures of its animation once they are asked for. */
+  private addPicture(g: THREE.Group, v: Sprite | GuiVisual, draw: (at?: { frame: Frame; more?: Sprite['more']; tiles?: number[] }) => Promise<Picture>, key?: string) {
+    const flip = v.flip;
+    const book = flip && this.flipbooks[flip.of];
+    if (book) this.animated = true;
+    const put = (p: Picture) => {
+      if (p.objects.length) g.add(...p.objects);
+      if (key && p.size) this.sizes.set(key, p.size);
+    };
+    this.load(g, draw(), still => {
+      put(still);
+      if (!book) return;
+      const { generation } = this;
+      const tiles = book.frames.flatMap(f => (f.tile ? [f.tile.index] : []));
+      const pictures = new Map<number, Picture>();
+      const asked = new Set<number>();
+      let shown = still;
+      let want = -1;
+      const show = (p: Picture) => {
+        g.remove(...shown.objects);
+        put(p);
+        shown = p;
+      };
+      const flipping: Flipping = {
+        prepare: () => {
+          const shaded = this.wears(v.look);
+          for (const f of new Map(book.frames.map(f => [f.image, f])).values()) void this.dressed(f.image, v.look, shaded && v.kind === 'sprite' && v.more ? 'sprite' : 'node', v.kind === 'sprite' && !v.more && f.tile ? { info: f.tile, used: tiles } : undefined).catch(() => {});
+        },
+        update: seconds => {
+          const at = seconds === undefined ? -1 : flipAt(book, flip!, seconds, v.kind === 'gui');
+          if (at === want) return false;
+          want = at;
+          const known = at < 0 ? still : pictures.get(at);
+          if (known) show(known);
+          else if (!asked.has(at)) {
+            asked.add(at);
+            const more = v.kind === 'sprite' ? v.more?.map(({ sampler }, i) => ({ sampler, ...(book.more?.[i][at] && { frame: book.more[i][at] }) })) : undefined;
+            draw({ frame: book.frames[at], ...(more && { more }), ...(tiles.length && { tiles }) }).then(p => {
+              // Only what the file shows counts as part of the scene.
+              if (generation !== this.generation) return p.objects.forEach(o => this.discard(o));
+              this.flat -= p.objects.filter(o => o.userData.flat).length;
+              // In the order of drawing they stand for the first picture.
+              p.objects.forEach((o, i) => (o.userData.rank = still.objects[i]?.id ?? o.id));
+              pictures.set(at, p);
+              if (want !== at) return;
+              show(p);
+              this.render();
+            }, () => {});
+          }
+          return !!known;
+        },
+        waiting: () => [still, ...pictures.values()].filter(p => p !== shown).flatMap(p => p.objects),
+      };
+      this.flips.push(flipping);
+      if (!this.playing) return;
+      flipping.prepare();
+      flipping.update(this.position);
     });
+  }
+  /** `tiles`: all that an animation shows, to keep them in one image. */
+  private async sprite(v: Sprite, tiles?: number[]): Promise<Picture> {
+    const { tile } = v.frame;
+    const { texture, w, h, shaded, spread } = await this.dressed(v.frame.image, v.look, 'node', tile && { info: tile, used: tiles ?? [tile.index] });
+    const alone = spread && tile && spread.at.get(tile.index);
+    const q = layoutFrame(alone ? { ...v.frame, tile: undefined, rect: { ...alone, rotated: false } } : v.frame, w, h, v.size, v.slice9);
+    return { objects: [shaded ? this.shadedMesh(shaded, v.look!, texture, q, v.additive ? 'ADD' : 'ALPHA') : this.mesh(q.positions, q.uvs, q.index, this.spriteMaterial(v.frame.image + (alone ? `#${tiles ? texture.uuid : tile!.index}` : ''), texture, v.additive, v.look))] };
+  }
+  /** A sprite whose shaders read several textures. */
+  private async layered(v: Sprite, more: NonNullable<Sprite['more']>): Promise<Picture> {
+    const others = Promise.all(more.map(m => (m.frame ? this.image(m.frame.image, { flip: true }).catch(() => undefined) : undefined)));
+    const [first, images] = await Promise.all([this.dressed(v.frame.image, v.look, 'sprite'), others]);
+    const q = layoutFrame(v.frame, first.w, first.h, v.size, v.slice9);
+    const names = [v.sampler, ...more.map(m => m.sampler)];
+    const textures = [first.texture, ...images.map(i => i?.texture)];
+    const { shaded } = first;
+    const at = (name: string, i: number) => (names.includes(name) ? names.indexOf(name) : names.some(Boolean) ? -1 : i);
+    if (!shaded || shaded.shader.samplers.some((s, i) => at(s, i) < 0 || at(s, i) >= textures.length)) {
+      return { objects: [this.mesh(q.positions, q.uvs, q.index, this.spriteMaterial(v.frame.image, first.texture, v.additive, v.look))] };
+    }
+    // Where the same spot is in the other pictures. One that is missing has only its corner, as in the game.
+    const uvs = more.map((m, i) => q.units.flatMap((_, k) => {
+      const image = images[i];
+      if (k % 2 || !m.frame) return k % 2 ? [] : [0, 1];
+      if (!image) return [0, 1];
+      const p = framePixel(m.frame, image.w, image.h, q.units[k], q.units[k + 1]);
+      return [p.x / image.w, p.y / image.h];
+    }));
+    const material = shade(shaded, { textures: (s, i) => textures[at(s, i)] ?? plain(), blend: v.additive ? 'ADD' : 'ALPHA', constants: this.trials[v.look!.material], values: v.look!.values });
+    return { objects: [this.shaded(material, shadedGeometry(q.positions, q.uvs, q.index, shaded.shader, uvs), v.look!.material)] };
   }
   private placeholder() {
     const p = new THREE.Points(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3()]), this.icon('error'));
@@ -1554,6 +1636,7 @@ export class Viewport {
     this.playing = !this.playing;
     this.frozen = false;
     if (this.playing) for (const s of this.spines) if (s.view.duration) s.bake(true);
+    if (this.playing) for (const f of this.flips) f.prepare();
     for (const { icon } of this.particles) if (icon) icon.visible = !this.playing;
     this.updateStreams();
     let last = performance.now();
@@ -1570,8 +1653,10 @@ export class Viewport {
       const own = this.effect && this.streams.get(this.effect.path);
       this.cb.time?.(own ? own.stream.position / FPS : this.position);
       last = now;
+      let turned = false;
+      for (const f of this.flips) turned = f.update(this.position) || turned;
       for (const { view } of this.particles) view.update(this.streams.get(view.info.path)?.stream.now());
-      if (moving.length || this.particles.length || this.moving) this.render();
+      if (moving.length || this.particles.length || this.moving || turned) this.render();
       requestAnimationFrame(tick);
     };
     if (this.playing) tick();
@@ -1579,6 +1664,7 @@ export class Viewport {
       if (!this.hold) this.position = 0;
       for (const { view } of this.spines) view.update(this.position);
       for (const { view } of this.particles) view.update(undefined);
+      for (const f of this.flips) f.update();
       if (this.effect) this.cb.time?.(0);
       this.render();
     }
@@ -1609,23 +1695,23 @@ export class Viewport {
       m.stencilZPass = up ? THREE.IncrementStencilOp : THREE.DecrementStencilOp;
       return m;
     };
-    const cover = (material: THREE.Material, order: number) => {
+    const cover = (material: THREE.Material, order: number, into?: THREE.Object3D[]) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(2e6, 2e6), material);
       m.renderOrder = order;
       m.userData.ownMaterial = true;
       m.frustumCulled = false;
-      g.add(m);
+      into ? into.push(m) : g.add(m);
     };
     /** Turns the steps of a clipping node into stencil passes; `shape` draws the node itself. */
-    const passes = (shape: (material: () => THREE.Material, order: number) => void) => {
+    const passes = (shape: (material: () => THREE.Material, order: number) => void, into?: THREE.Object3D[]) => {
       for (const { order, step, depth, inverted } of steps) {
         if (step === 'draw') continue;
         if (!inverted) shape(() => mask(step === 'mask' ? depth : depth + 1, step === 'mask'), order);
         else if (step === 'mask') {
           // Let everything in, then take the shape out again.
-          cover(mask(depth, true), order);
+          cover(mask(depth, true), order, into);
           shape(() => mask(depth + 1, false), order + this.gap / 2);
-        } else cover(mask(depth + 1, false), order);
+        } else cover(mask(depth + 1, false), order, into);
       }
     };
     if (v.spine) {
@@ -1635,27 +1721,36 @@ export class Viewport {
       passes((material, order) => this.addSpine(g, spine, { tint: [1, 1, 1, 1], blend: 'ALPHA', order, key: node.key, mask: material }));
       return;
     }
-    const paint = (image?: Loaded, shaded?: Shaded) => {
-      const geometry = this.guiGeometry(v, image);
-      this.sizes.set(node.key, geometry.size as [number, number]);
+    const paint = (image?: Loaded, shaded?: Shaded, frame = v.frame): Picture => {
+      const objects: THREE.Object3D[] = [];
+      const geometry = this.guiGeometry({ ...v, frame }, image);
       const add = (material: THREE.Material, order: number) => {
         const m = this.mesh(geometry.positions, geometry.uvs, geometry.index, material);
         m.renderOrder = order;
         m.userData.ownMaterial = true;
         m.frustumCulled = false;
-        g.add(m);
+        objects.push(m);
       };
       for (const s of steps) if (s.step === 'draw' && shaded) {
         const m = this.shadedMesh(shaded, v.look!, image?.texture ?? null, geometry, v.blend, [...v.color, v.alpha]);
         this.stencil(m.material as THREE.Material, s.depth);
         m.renderOrder = s.order;
-        g.add(m);
+        objects.push(m);
       } else if (s.step === 'draw' && v.shape !== 'text') add(this.guiMaterial(v, image?.texture ?? null, s.depth), s.order);
-      passes((material, order) => add(material(), order));
+      passes((material, order) => add(material(), order), objects);
+      return { objects, size: geometry.size as [number, number] };
     };
-    if (v.frame) this.load(g, this.dressed(v.frame.image, v.look), image => paint(image, image.shaded));
-    else if (this.wears(v.look) && v.shape !== 'text') this.load(g, this.program(v.look!.material, 'node'), shaded => paint(undefined, shaded));
-    else paint();
+    const put = ({ objects, size }: Picture) => {
+      if (objects.length) g.add(...objects);
+      this.sizes.set(node.key, size!);
+    };
+    if (v.frame) this.addPicture(g, v, async at => {
+      const { frame } = at ?? v;
+      const image = await this.dressed(frame!.image, v.look);
+      return paint(image, image.shaded, frame);
+    }, node.key);
+    else if (this.wears(v.look) && v.shape !== 'text') this.load(g, this.program(v.look!.material, 'node'), shaded => put(paint(undefined, shaded)));
+    else put(paint());
     const draw = steps.find(s => s.step === 'draw');
     if (v.text && draw && v.text.value) {
       const { text } = v;
