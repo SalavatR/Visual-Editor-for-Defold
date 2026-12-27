@@ -174,7 +174,7 @@ The project is read when you ask, nothing is indexed in the background.
 | --- | --- |
 | ![New Defold file](screenshots/26-new-file.webp) | ![All commands](screenshots/27-commands.webp) |
 
-**Build and run** with the Defold version you have installed. Errors show in the Problems panel, and the Defold output colors what the game prints.
+**Build and run** with the Defold version you have installed. Errors show in the Problems panel, and the Defold output colors what the game prints. Cmd/Ctrl + click a place such as `main/hero.script:12` there to open it.
 
 ![Build errors](screenshots/31-build-errors.webp)
 

@@ -1,11 +1,13 @@
 // Build, run, and hot reload into the running game.
 import * as vscode from 'vscode';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Builder, BuildResult, Game, OUTPUT } from './host/build';
 import { DeviceGame, parseAddress, Running } from './host/device';
 import type { DefoldInstall } from './host/defold';
 import type { ProjectSource } from './host/project';
 import { affected, References } from './host/references';
+import { places, uncut } from './core/log';
 import { dependenciesOf } from './core/settings';
 
 export interface Context {
@@ -27,6 +29,8 @@ const seconds = (from: number) => `${((Date.now() - from) / 1000).toFixed(1)} s`
 const NATIVE = /\.(c|cc|cpp|h|hpp|m|mm|java|kt|a|so|dylib|dll|manifest|appmanifest)$|^\/game\.project$/;
 /** More at once means that something like a branch switch happened. */
 const MANY = 300;
+/** Lines at the end of the output that get links. */
+const LINKED = 5000;
 
 export function registerRun(context: Context): vscode.Disposable & { reloads: string[][]; fetch(root: string): Promise<void> } {
   const output = vscode.window.createOutputChannel('Defold', 'defold-log');
@@ -43,6 +47,33 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
   /** Goes up with every start and stop: a build that is still going on must not start a game after that. */
   let turn = 0;
   let busy: Promise<unknown> = Promise.resolve();
+  /** The project that the output is about. */
+  let shown: string | undefined;
+
+  /** Places in files of the project open with a click. */
+  const links = vscode.languages.registerDocumentLinkProvider({ language: 'defold-log' }, {
+    async provideDocumentLinks(document) {
+      if (!shown) return [];
+      const source = context.source(shown);
+      const first = Math.max(0, document.lineCount - LINKED);
+      const from = document.offsetAt(new vscode.Position(first, 0));
+      const files = new Map<string, string | undefined>();
+      const out: vscode.DocumentLink[] = [];
+      for (const p of places(document.getText().slice(from))) {
+        if (!files.has(p.path)) {
+          const path = p.path.startsWith('...') ? uncut(p.path, await source.own()) : p.path;
+          const file = path && source.toFile(path);
+          files.set(p.path, file && existsSync(file) ? file : undefined);
+        }
+        const file = files.get(p.path);
+        if (!file) continue;
+        const link = new vscode.DocumentLink(new vscode.Range(document.positionAt(from + p.start), document.positionAt(from + p.end)), vscode.Uri.file(file).with({ fragment: `L${p.line}` }));
+        link.tooltip = 'Open the file at this line';
+        out.push(link);
+      }
+      return out;
+    },
+  });
 
   const getBuilder = async (root: string): Promise<Builder | undefined> => {
     const defold = context.install(root);
@@ -158,6 +189,7 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
       return void vscode.window.showErrorMessage((e as Error).message);
     }
     output.clear();
+    shown = root;
     output.show(true);
     if (start) stop();
     const mine = turn;
@@ -222,7 +254,7 @@ export function registerRun(context: Context): vscode.Disposable & { reloads: st
   };
 
   const all = vscode.Disposable.from(
-    output, problems, status, { dispose: stop }, { dispose: () => builder?.run.dispose() },
+    output, links, problems, status, { dispose: stop }, { dispose: () => builder?.run.dispose() },
     vscode.commands.registerCommand('visualEditorForDefold.build', () => build(false)),
     vscode.commands.registerCommand('visualEditorForDefold.run', () => build(true)),
     vscode.commands.registerCommand('visualEditorForDefold.runOnDevice', async (address?: string) => {
