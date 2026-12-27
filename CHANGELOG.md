@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.33.0
 
 - **Defold Kit is recommended** for code completion and debugging, which this extension leaves to it. It is offered once, and **Defold: Setup** has a button to install it. Nothing is installed without your click.
 - **Rich text in the font preview**: tags for colors, sizes, lines, outlines, shadows and gradients are followed, and **Style** shows the text in one of the styles of the font. A mistake in a tag is explained, and so is an outline or shadow that the font cannot draw. Needs Defold 1.14.
