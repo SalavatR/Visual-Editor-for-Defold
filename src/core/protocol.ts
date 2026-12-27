@@ -157,3 +157,7 @@ export type ToWebview =
 
 /** What happens in a dialog of an editor script. */
 export type DialogEvent = { closed: true } | { handler: string; value?: string | number | boolean | null };
+
+/** The page with all translations. */
+export type FromTranslations = { type: 'ready' } | { type: 'refresh' } | { type: 'settings' } | { type: 'share' } | { type: 'data'; choice?: { file: string; fields: string[] } } | { type: 'open'; path: string; offset: number } | { type: 'open'; path: string; line: number; column: number } | { type: 'fine'; id: string; on: boolean };
+export type ToTranslations = { type: 'busy' } | { type: 'report'; report: import('../host/translations').Report } | { type: 'fine'; ids: string[]; /** Kept in the file of the project. */ shared: boolean };

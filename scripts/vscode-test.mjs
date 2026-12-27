@@ -132,6 +132,27 @@ async function press(what) {
     }
     return;
   }
+  if (what.startsWith('page ')) {
+    // Clicks in a page: page <selector> | <text in it>, and says what the page shows then.
+    const [selector, text] = what.slice(5).split(' | ');
+    const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(t => t.type === 'iframe' && /^vscode-webview:/.test(t.url));
+    for (const t of pages) {
+      const ws = new WebSocket(t.webSocketDebuggerUrl);
+      await new Promise(r => (ws.onopen = r));
+      const answer = new Promise(r => (ws.onmessage = e => r(JSON.parse(e.data))));
+      ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { returnByValue: true, awaitPromise: true, expression: `(async () => {
+        const d = document.querySelector('iframe')?.contentDocument;
+        const e = [...(d?.querySelectorAll(${JSON.stringify(selector)}) ?? [])].find(e => e.textContent.includes(${JSON.stringify(text)}));
+        if (!e) return 'nothing to click';
+        e.click();
+        await new Promise(r => setTimeout(r, 300));
+        return [...d.querySelectorAll('.body .row')].slice(0, 6).map(r => r.innerText.replace(/\\n+/g, ' / ')).join(' ; ');
+      })()` } }));
+      console.log('TEST pressed', (await answer).result?.result?.value);
+      ws.close();
+    }
+    return;
+  }
   if (what === 'try') {
     // Selects the model and changes a constant of its material in the panel of the scene.
     const pages = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter(t => t.type === 'iframe' && /^vscode-webview:/.test(t.url));

@@ -22,6 +22,7 @@ import { gitApi, Merges, refOf, refsFor } from './merging';
 import { registerNewFile } from './newFile';
 import { registerNewProject } from './newProject';
 import { registerReferences } from './references';
+import { registerTranslations } from './translations';
 import { registerRun } from './run';
 import { registerEditorScripts } from './editorScripts';
 import { Setup } from './setup';
@@ -456,6 +457,7 @@ export function activate(context: vscode.ExtensionContext) {
     if (uri) await vscode.commands.executeCommand('vscode.openWith', uri, viewType(uri));
   };
   const references = registerReferences({ source: root => projects.get(root).source, activeUri, projectRoot });
+  const translations = registerTranslations({ extension: context, source: root => projects.get(root).source, projectRoot });
   const scripts = registerEditorScripts({
     extension: context, source: root => projects.get(root).source, projectRoot, rootOf: findProjectRoot, install: root => setup.install(root), activeUri, selected: () => projects.selected(),
     open: (root, path) => openResource(projects.get(root).source, path), fetch: root => run.fetch(root), print: text => run.print(text), showOutput: () => run.showOutput(),
@@ -464,7 +466,7 @@ export function activate(context: vscode.ExtensionContext) {
     hook: (root, name, options) => scripts.hook(root, name, options),  source: root => projects.get(root).source, projectRoot, install: root => setup.install(root), layers: root => setup.buildLayers(root), label: root => setup.label(root), storage: context.globalStorageUri.fsPath, classes: join(context.extensionPath, 'dist', 'java'), memory: context.globalState, browse: context.extensionMode !== vscode.ExtensionMode.Test });
   void vscode.commands.executeCommand('setContext', 'visualEditorForDefold.active', true);
   context.subscriptions.push(
-    references, scripts, run, projects, setup,
+    references, translations, scripts, run, projects, setup,
     registerBuilds({ source: root => projects.get(root).source, current: root => setup.current(root), chosen: setup.onDidChoose }),
     registerNewFile({ source: root => projects.get(root).source, rootOf: findProjectRoot, projectRoot, activeUri, open: uri => vscode.commands.executeCommand(FORM.test(uri.path) || VISUAL.test(uri.path) ? 'visualEditorForDefold.openVisual' : 'vscode.open', uri) }),
     vscode.workspace.registerFileSystemProvider(ARCHIVE, archives, { isReadonly: true, isCaseSensitive: true }),
@@ -491,5 +493,5 @@ export function activate(context: vscode.ExtensionContext) {
     }),
   );
   void setup.start();
-  return context.extensionMode === vscode.ExtensionMode.Test ? Object.assign(testHook, { setup, references: references.results, reloads: run.reloads, pages: run.pages, scripts }) : undefined;
+  return context.extensionMode === vscode.ExtensionMode.Test ? Object.assign(testHook, { setup, references: references.results, translations, reloads: run.reloads, pages: run.pages, scripts }) : undefined;
 }

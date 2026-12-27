@@ -33,6 +33,7 @@ Done for scenes and GUI: old on the left, new on the right, each with the files 
 - Setup page (done): downloading Defold is tested with small stand-ins for a release, not yet on Windows and Linux. Downloaded versions are not removed by themselves
 - Done: `game.project` form, fetching libraries, new files and new projects from templates, checking libraries for newer versions
 - References (done): paths in `.json` files are left alone on purpose, because configs differ between projects (decided on 2026-12-24). Not yet: names of renamed images in scripts and skeletons (they are listed), and glTF buffers next to the model
+- Translations (done): a page for `.po`, JSON, Lua and CSV that only shows. Not yet: editing texts in it, whether a text fits its GUI node, texts written in code or a `.gui` without any translation, and texts found missing while the game runs
 - Hot reload is done for games started here and on another device by its address. The device part is tested with engines on the same computer, not yet with a real phone. Engines of Defold 1.14 are found in the network. Not yet: debugging on a device (left to Defold Kit)
 - Done: clean builds, builds for the browser (HTML5)
 - Editor scripts are done: commands, dialogs, settings, changes to resources and the hooks for building and starting. Not yet: hooks for bundling (they come with bundling), `get_http_server_routes` and `get_language_servers`. Tried with the scripts of Druid and Monarch

@@ -1,0 +1,100 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Translations of a Defold project",
+  "type": "object",
+  "properties": {
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "markdownDescription": "Translation files for **Defold: Translations**, as paths from the project folder: `/locale/{lang}/*.po`, `/data/texts_{lang}.json`, `/texts.csv`. `*` stands for a part of a name, `**` for any folders. Formats: `.po` with `.pot`, `.json`, `.lua` that returns a table, `.csv` and `.tsv`. Leave empty to find them automatically."
+    },
+    "sourceLanguage": {
+      "type": "string",
+      "markdownDescription": "The language that the others are translated from, as it is written in the files. Leave empty for `en`, or the language with the most texts when there is no `en`."
+    },
+    "functions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "markdownDescription": "Functions of your own that take a text or key to translate, such as `loc.get`. Those of gettext, Defold Lang and i18n are known. A name that ends with `.*` is a table of texts: `l10n.text.*` finds `l10n.text.menu.play`."
+    },
+    "fonts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "markdownDescription": "Fonts of the languages, to find letters that they lack: `{ \"*\": [\"/fonts/main.font\"], \"ja\": [\"/fonts/japanese.font\", \"/fonts/main.ttf\"] }`. `*` stands for all languages without an entry. After the first font come those that stand in for it, such as files added with `font.add_font`. When empty, letters are listed that no `.font` of the project has."
+    },
+    "texts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "fields"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "Path of a .json or .lua file from the project folder."
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Where the texts are: paths such as quests.*.title. * is any one name or number, ** any number of them. A name alone is found everywhere in the file, .title only at its top."
+          }
+        }
+      },
+      "markdownDescription": "Data files with texts that the code translates, so that they are checked, too: `[{ \"file\": \"/data/game.json\", \"fields\": [\"quests.*.title\", \"shop.offers.*.text\"] }]`. **Data Files…** on the page of **Defold: Translations** finds these paths and fills this in."
+    },
+    "fine": {
+      "type": "array",
+      "markdownDescription": "Findings that are fine as they are. **Mark as fine** on the page of **Defold: Translations** writes them. When the text changes, it is listed again.",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "key",
+          "issue"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "The translation files, with {lang} for the language."
+          },
+          "context": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "issue": {
+            "enum": [
+              "letters",
+              "otherFont",
+              "placeholders",
+              "same",
+              "long",
+              "unused"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "The translation that was looked at."
+          }
+        }
+      }
+    }
+  }
+}

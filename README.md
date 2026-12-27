@@ -146,6 +146,16 @@ The project is read when you ask, nothing is indexed in the background.
 
 ![Where a file is used](screenshots/22-references.webp)
 
+**Translations**: **Defold: Translations** shows all texts of the game in all languages, and what is wrong with them.
+
+- Reads gettext (`.po` with `.pot`), JSON, Lua tables and CSV or TSV, with a file for each language or all languages in one. Files are found by the language in their name or folder, such as `locale/ru/messages.po` or `lang/en.json`. Name others in the setting **Translations: Files**.
+- Lists missing translations, texts that the source no longer has, and lost placeholders such as `%d` or `<color=…>`. Translations that equal the source or are much longer are listed apart, because they can be right: mark them as fine.
+- Texts that the code asks for and no file has are underlined in the code while the page is open. Functions of gettext, Defold Lang and i18n are known; add your own in **Translations: Functions**.
+- Texts that come from a variable cannot be checked and are listed. If they come from a data file, click **Data Files…**: it lists the places in `.json` and `.lua` files that hold translated texts, such as `quests.*.title`, with examples and with what is not translated there. Choose those that count.
+- Letters that a font does not have are found, with a list for each language. Say which language has which font in **Translations: Fonts**, also with fonts that a script adds with `font.add_font`. Without it, only letters that no `.font` of the project has are listed.
+- **Settings** → **Share with the Team** puts the settings and what is marked as fine into `translations.config.json` next to `game.project`. Commit it, and all see the same. What stands there counts more than the settings of VS Code. Without it, marks stay on your computer. A build script can read the file, too: a data file may have several entries in `texts`, and properties of your own in them are kept.
+- Click a translation to open it in its file. The page only shows texts, it does not change them.
+
 **Model preview** for `.model`: the model with its materials from all sides, a list of its animations with a time line (`P` plays, `,` and `.` step), and its properties. Names and lengths are those the game uses, also for an `.animationset`.
 
 ![Model preview](screenshots/16-model.webp)

@@ -6,9 +6,12 @@
 !dist/lua/**
 !dist/scriptDialog.js
 !dist/scriptDialog.css
+!dist/translations.js
+!dist/translations.css
 !package.json
 !resources/icon.png
 !resources/defold-log.*.json
+!resources/translations.schema.json
 !README.md
 !ROADMAP.md
 !CHANGELOG.md

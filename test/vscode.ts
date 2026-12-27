@@ -22,7 +22,82 @@ interface Api {
   reloads: string[][];
   pages: string[];
   scripts: { dialog(): { tree: unknown; send(e: { handler: string; value?: string }): void } | undefined };
+  translations: { report(): { rows: { key: string; missing: string[] }[]; absent: { key: string }[] } | undefined; receive(m: unknown): Promise<void> };
   references(): { path: string; places: { label: string; range: vscode.Range }[] }[];
+}
+
+/** The page with all texts: what is missing, errors in the code, opening files and following changes. */
+async function translations(api: Api, project: string) {
+  const at = (p: string) => vscode.Uri.file(join(project, p));
+  const write = (p: string, text: string) => vscode.workspace.fs.writeFile(at(p), Buffer.from(text));
+  const { TRANSLATIONS } = process.env;
+  if (TRANSLATIONS) {
+    // Pictures with the texts of a real project, from a copy.
+    for (const p of process.env.TRANSLATIONS_COPY!.split(',')) await vscode.workspace.fs.copy(vscode.Uri.file(join(TRANSLATIONS, p)), at(p));
+    if (process.env.FONTS) await vscode.workspace.getConfiguration('visualEditorForDefold.translations').update('fonts', JSON.parse(process.env.FONTS), vscode.ConfigurationTarget.Workspace);
+  } else {
+    await write('lang/en.json', '{\n  "play": "Play",\n  "day": "Day %d",\n  "ok": "OK"\n}\n');
+    await write('lang/ru.json', '{\n  "play": "Играть",\n  "ok": "OK"\n}\n');
+    await write('main/texts.lua', 'local lang = require("lang.lang")\nprint(lang.txt("play"), lang.txt("stop"), lang.txt("day"))\n');
+  }
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  await vscode.commands.executeCommand('visualEditorForDefold.translations');
+  await until('the texts are read', () => !!api.translations.report());
+  const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
+  await pause(1000);
+  if (TRANSLATIONS) {
+    console.log('TEST shot translations');
+    await pause(4000);
+    for (const [name, selector, text] of [['missing', '.top button', 'Missing'], ['row', '.body .row', ''], ['language', '.languages button', 'ja'], ['letters', '.languages button', 'ja'], ['letters', '.top button', 'Not in font'], ['unknown', '.top button', "Can't check"]]) {
+      console.log(`TEST press page ${selector} | ${text}`);
+      await pause(1500);
+      console.log(`TEST shot translations-${name}`);
+      await pause(4000);
+    }
+    return;
+  }
+  const missing = () => api.translations.report()!.rows.filter(r => r.missing.length).map(r => r.key);
+  assert.deepEqual(missing(), ['day']);
+  assert.deepEqual(api.translations.report()!.absent.map(a => a.key), ['stop']);
+  const errors = () => vscode.languages.getDiagnostics(at('main/texts.lua')).filter(d => d.source === 'Defold translations');
+  assert.deepEqual(errors().map(d => [d.message, d.range.start.line, d.range.start.character]), [['"stop" is in no translation file.', 1, 33]]);
+  console.log('TEST press page .body .row | OK');
+  await pause(1000);
+  console.log('TEST press page .texts button.link | OK');
+  await until('the file opens beside', () => !!vscode.window.activeTextEditor?.document.uri.path.endsWith('/lang/en.json'));
+  assert.equal(vscode.window.activeTextEditor!.selection.active.line, 3);
+  // Places in a data file, chosen and taken back.
+  await write('main/data.json', '{ "quests": [{ "title": "play", "body": "none" }], "mail": { "body": "x" } }');
+  await api.translations.receive({ type: 'data', choice: { file: '/main/data.json', fields: ['quests.*.body'] } });
+  await until('the chosen texts are checked', () => !!api.translations.report()?.absent.some(a => a.key === 'none'));
+  assert.ok(!api.translations.report()!.absent.some(a => a.key === 'x'), 'the same name elsewhere is left alone');
+  await api.translations.receive({ type: 'data', choice: { file: 'main/data.json', fields: [] } });
+  await until('they are left out again', () => !api.translations.report()?.absent.some(a => a.key === 'none'));
+  // The file for the team: starts with what is there, then takes marks and choices.
+  const config = async () => JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(at('translations.config.json'))).toString());
+  const id = JSON.stringify(['/lang/{lang}.json', '', 'ok', 'ru', 'same', 'OK']);
+  await api.translations.receive({ type: 'fine', id, on: true });
+  await api.translations.receive({ type: 'share' });
+  const mark = { file: '/lang/{lang}.json', key: 'ok', lang: 'ru', issue: 'same', text: 'OK' };
+  assert.deepEqual(await config(), { fine: [mark] });
+  await Promise.all([api.translations.receive({ type: 'fine', id: id.replace('"ok"', '"play"'), on: true }), api.translations.receive({ type: 'fine', id, on: false })]);
+  assert.deepEqual((await config()).fine, [{ ...mark, key: 'play' }]);
+  await api.translations.receive({ type: 'data', choice: { file: '/main/data.json', fields: ['mail.body'] } });
+  assert.deepEqual((await config()).texts, [{ file: '/main/data.json', fields: ['mail.body'] }]);
+  assert.ok(api.translations.report()!.absent.some(a => a.key === 'x'));
+  // As after a pull with a conflict: nothing is written over it.
+  await write('translations.config.json', '<<<<<<< HEAD');
+  await api.translations.receive({ type: 'fine', id, on: true });
+  assert.equal(Buffer.from(await vscode.workspace.fs.readFile(at('translations.config.json'))).toString(), '<<<<<<< HEAD');
+  await write('translations.config.json', '{ "functions": ["loc"] }');
+  await until('the file is read again', () => !api.translations.report()?.absent.some(a => a.key === 'x'));
+  await write('lang/ru.json', '{ "play": "Играть", "ok": "OK", "day": "День %d", "stop": "Стоп" }');
+  await write('lang/en.json', '{ "play": "Play", "ok": "OK", "day": "Day %d", "stop": "Stop" }');
+  await until('changed files are read again', () => !missing().length && !errors().length);
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  await until('nothing is kept without the page', () => !api.translations.report());
+  for (const p of ['lang', 'main/texts.lua', 'main/data.json', 'translations.config.json', '.vscode']) await vscode.workspace.fs.delete(at(p), { recursive: true });
+  console.log('TEST ok: translations');
 }
 
 /** Files inside the archives of Defold open like others, but cannot change. */
@@ -1040,6 +1115,7 @@ export async function run() {
   if (process.env.PART === 'merge') return merging(api, process.env.FIXTURE!);
   if (process.env.PART === 'models') return models(api, process.env.FIXTURE!);
   if (process.env.PART === 'nested') return nested(api);
+  if (process.env.PART === 'translations') return translations(api, process.env.FIXTURE!);
   if (process.env.PART === 'references') return references(api, uri, process.env.FIXTURE!);
   if (process.env.PART === 'undo') {
     // Real key presses again and again, also right after the editor opens.
@@ -1308,6 +1384,7 @@ export async function run() {
   await fxDoc.save();
   console.log('TEST ok: particle editor, playing and stopping');
 
+  if (process.env.PART !== 'editors') await translations(api, project);
   if (process.env.PART !== 'editors') await references(api, uri, project);
   await folders(api, project);
   if (process.env.PART !== 'editors') await hotReload(api, uri, project);
