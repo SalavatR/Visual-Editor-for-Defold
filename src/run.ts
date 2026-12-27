@@ -29,7 +29,7 @@ const NATIVE = /\.(c|cc|cpp|h|hpp|m|mm|java|kt|a|so|dylib|dll|manifest|appmanife
 const MANY = 300;
 
 export function registerRun(context: Context): vscode.Disposable & { reloads: string[][]; fetch(root: string): Promise<void> } {
-  const output = vscode.window.createOutputChannel('Defold');
+  const output = vscode.window.createOutputChannel('Defold', 'defold-log');
   const problems = vscode.languages.createDiagnosticCollection('defold');
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 0);
   status.command = 'visualEditorForDefold.reload';

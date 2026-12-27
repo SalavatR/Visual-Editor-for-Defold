@@ -1,0 +1,207 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Defold Log",
+  "scopeName": "text.log.defold",
+  "patterns": [
+    {
+      "begin": "^(ERROR|FATAL)(:)([^\\s:]+)(:)",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "invalid.log.error token.error-token"
+        },
+        "2": {
+          "name": "comment.log.punctuation"
+        },
+        "3": {
+          "name": "support.type.log.domain"
+        },
+        "4": {
+          "name": "comment.log.punctuation"
+        }
+      },
+      "contentName": "invalid.log.error token.error-token",
+      "patterns": [
+        {
+          "include": "#place"
+        }
+      ]
+    },
+    {
+      "begin": "^(WARNING)(:)([^\\s:]+)(:)",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "entity.name.function.log.warning entity.name.log.warning token.warn-token"
+        },
+        "2": {
+          "name": "comment.log.punctuation"
+        },
+        "3": {
+          "name": "support.type.log.domain"
+        },
+        "4": {
+          "name": "comment.log.punctuation"
+        }
+      },
+      "contentName": "entity.name.function.log.warning entity.name.log.warning token.warn-token",
+      "patterns": [
+        {
+          "include": "#place"
+        }
+      ]
+    },
+    {
+      "begin": "^(INFO)(:)([^\\s:]+)(:)",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "constant.language.log.info token.info-token"
+        },
+        "2": {
+          "name": "comment.log.punctuation"
+        },
+        "3": {
+          "name": "support.type.log.domain"
+        },
+        "4": {
+          "name": "comment.log.punctuation"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#values"
+        }
+      ]
+    },
+    {
+      "begin": "^(DEBUG)(:)([^\\s:]+)(:)",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "comment.log.debug"
+        },
+        "2": {
+          "name": "comment.log.punctuation"
+        },
+        "3": {
+          "name": "support.type.log.domain"
+        },
+        "4": {
+          "name": "comment.log.punctuation"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#values"
+        }
+      ]
+    },
+    {
+      "comment": "Lua: the lines of a stack trace are indented.",
+      "begin": "^stack traceback:",
+      "end": "^(?!\\s+\\S)",
+      "beginCaptures": {
+        "0": {
+          "name": "comment.log.trace"
+        }
+      },
+      "contentName": "comment.log.trace",
+      "patterns": [
+        {
+          "include": "#place"
+        }
+      ]
+    },
+    {
+      "comment": "From here on: what the extension itself writes.",
+      "begin": "^ERROR(?= \\S)",
+      "end": "$",
+      "name": "invalid.log.error token.error-token",
+      "patterns": [
+        {
+          "include": "#place"
+        }
+      ]
+    },
+    {
+      "match": "^(?:Reload failed: .*|Fetching libraries failed: .*|Game exited (?:with code \\d+|\\((?!SIGTERM\\))\\w+\\))|The game on the device does not answer any more\\.)$",
+      "name": "invalid.log.error token.error-token"
+    },
+    {
+      "match": "^WARNING \\S.*$",
+      "name": "entity.name.function.log.warning entity.name.log.warning token.warn-token"
+    },
+    {
+      "match": "^(?:Built in [\\d.]+ s|Reloaded .* in [\\d.]+ s|Game exited(?: \\(SIGTERM\\))?|Not in the game by itself: .*)$",
+      "name": "comment.log.status"
+    },
+    {
+      "comment": "A field of a table that pprint shows.",
+      "match": "^\\s+(\\S.*?) (=) ",
+      "captures": {
+        "1": {
+          "name": "variable.log.key"
+        },
+        "2": {
+          "name": "comment.log.punctuation"
+        }
+      }
+    },
+    {
+      "include": "#values"
+    }
+  ],
+  "repository": {
+    "place": {
+      "match": "(?:[\\w@.-]*/)*[\\w@.-]+\\.[A-Za-z_]+:\\d+\\b",
+      "name": "string.log.place"
+    },
+    "values": {
+      "patterns": [
+        {
+          "match": "\\b[a-z]+://[^\\s'\\\"<>)\\]]+",
+          "name": "string.log.url"
+        },
+        {
+          "include": "#place"
+        },
+        {
+          "match": "(?<![\\w./])/[\\w@.~-]+(?:/[\\w@.~-]+)+",
+          "name": "string.log.path"
+        },
+        {
+          "match": "--\\[\\[.*?\\]\\]",
+          "name": "comment.log.address"
+        },
+        {
+          "match": "\\b(hash|url)(: \\[)([^\\]]*)(\\])",
+          "captures": {
+            "1": {
+              "name": "support.type.log"
+            },
+            "3": {
+              "name": "string.log"
+            }
+          }
+        },
+        {
+          "match": "\\b(vmath\\.\\w+)(?=\\()",
+          "name": "support.type.log"
+        },
+        {
+          "match": "\\\"[^\\\"]*\\\"|(?<!\\w)'[^']*'(?!\\w)",
+          "name": "string.quoted.log"
+        },
+        {
+          "match": "\\b(?:true|false|nil)\\b",
+          "name": "constant.language.log"
+        },
+        {
+          "match": "(?<![\\w.])-?(?:0x[\\da-fA-F]+|\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?!\\w|\\.\\d)",
+          "name": "constant.numeric.log"
+        }
+      ]
+    }
+  }
+}

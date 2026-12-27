@@ -47,6 +47,20 @@
         "filenames": [
           "game.builds"
         ]
+      },
+      {
+        "id": "defold-log",
+        "aliases": [
+          "Defold Log"
+        ],
+        "configuration": "./resources/defold-log.language.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "defold-log",
+        "scopeName": "text.log.defold",
+        "path": "./resources/defold-log.tmLanguage.json"
       }
     ],
     "customEditors": [

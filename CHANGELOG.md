@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The Defold output has colors made for it**: errors and warnings stand out as whole lines, and stack traces, places in scripts, `pprint` tables, hashes, URLs and vectors are easy to tell apart. The colors come from your theme.
+
 ## 0.30.2
 
 - **Texts turned into 0** on systems set to Turkish or Azerbaijani: forms showed 0 for names and other texts, and renaming an object wrote `id: 0` into the file. The list of fields that was kept with this mistake is made again by itself. An `id: 0` that is already in a file has to be corrected by hand.

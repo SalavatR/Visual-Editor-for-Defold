@@ -5,6 +5,7 @@
 !dist/java/**
 !package.json
 !resources/icon.png
+!resources/defold-log.*.json
 !README.md
 !ROADMAP.md
 !CHANGELOG.md
