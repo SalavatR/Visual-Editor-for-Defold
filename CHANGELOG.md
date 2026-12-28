@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.34.1
 
 - **The Go extension is no longer offered for game objects**: VS Code takes every `.go` file for the Go language. In a workspace with a `game.project`, its recommendation of that extension is now ignored. It can still be installed from the Extensions view.
 
