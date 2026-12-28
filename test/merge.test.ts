@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -113,7 +114,8 @@ test('a stored version has the files of its time', async () => {
     assert.equal(await read(source, '/a.png'), 'staged');
   } finally {
     source?.dispose();
-    rmSync(dir, { recursive: true, force: true });
+    // Windows keeps the folder of a program until it has ended, which takes a moment after it is stopped.
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
