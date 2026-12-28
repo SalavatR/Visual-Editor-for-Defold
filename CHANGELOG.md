@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The Go extension is no longer offered for game objects**: VS Code takes every `.go` file for the Go language. In a workspace with a `game.project`, its recommendation of that extension is now ignored. It can still be installed from the Extensions view.
+
 ## 0.34.0
 
 - **Defold is no longer downloaded by the extension**: **Defold: Setup** opens its releases on GitHub instead, and you install it yourself. It is noticed when you come back to VS Code. Versions that were downloaded before still work.

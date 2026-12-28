@@ -438,6 +438,18 @@ async function projectRoot(): Promise<string | undefined> {
   return roots.length > 1 ? vscode.window.showQuickPick(roots, { placeHolder: 'Which project?' }) : roots[0];
 }
 
+const GO_IGNORED = 'goRecommendationIgnored';
+/** VS Code offers the extension for the Go language for every .go file, also for game objects. Done once, so that it can be undone in the Extensions view. */
+async function ignoreGo(memory: vscode.Memento) {
+  if (memory.get(GO_IGNORED) || !(await vscode.workspace.findFiles('**/game.project', '**/node_modules/**', 1)).length) return;
+  try {
+    await vscode.commands.executeCommand('workbench.extensions.action.ignoreRecommendation', 'golang.go');
+    await memory.update(GO_IGNORED, true);
+  } catch {
+    // An editor without this command: the offer stays.
+  }
+}
+
 export function activate(context: vscode.ExtensionContext) {
   const setup: Setup = new Setup({
     extension: context, source: root => projects.get(root).source, projectRoot, fetch: root => run.fetch(root), changed: root => projects.defoldChanged(root),
@@ -492,6 +504,7 @@ export function activate(context: vscode.ExtensionContext) {
       return pair && !(vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputCustom) ? openDiff(...pair, 'default') : reopen(() => 'default', uri);
     }),
   );
+  void ignoreGo(context.globalState);
   void setup.start();
   return context.extensionMode === vscode.ExtensionMode.Test ? Object.assign(testHook, { setup, references: references.results, translations, reloads: run.reloads, pages: run.pages, scripts }) : undefined;
 }
