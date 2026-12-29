@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.0
 
 - **Defold: Translations finds GUIs without the font of a language**: a GUI in a collection or game object that lists the font of one language has to list those of all others, or `gui.set_font` fails with "Font is not specified in scene". Needs the fonts of the languages in the settings. Fonts of templates count, too.
 
