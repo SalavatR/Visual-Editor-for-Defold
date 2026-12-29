@@ -18,6 +18,7 @@ void (async () => {
     console.log(root, `${Math.round(performance.now() - from)} ms`, JSON.stringify(r).length);
     console.log({ languages: r.languages.join(), source: r.source, groups: r.groups, derived: r.derived, rows: r.rows.length, uses: r.uses, unknown: r.unknown.length, unused: r.rows.filter(x => x.unused).length, unreadable: r.unreadable });
     console.log({ issues, missing, extra }, r.absent.slice(0, 15).map(a => [a.key, a.start, a.places[0].path, a.places[0].line + 1]), r.absent.length);
+    for (const g of r.guiFonts) console.log('GUI', g.path, g.missing, g.users);
     const lacking: Record<string, string[]> = {};
     for (const row of r.rows) for (const [l, c] of Object.entries(row.cells)) if (c.letters || c.otherFont) (lacking[c.letters ? `none: ${c.letters}` : `other: ${c.otherFont}`] ??= []).push(`${l} ${c.text.slice(0, 40)}`);
     for (const [k, list] of Object.entries(lacking)) console.log('LETTERS', k, list.length, list[0]);

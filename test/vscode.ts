@@ -22,7 +22,7 @@ interface Api {
   reloads: string[][];
   pages: string[];
   scripts: { dialog(): { tree: unknown; send(e: { handler: string; value?: string }): void } | undefined };
-  translations: { setup(): { state: { busy: boolean; draft: { files: string[]; functions: string[]; texts: { file: string; fields: string[] }[] }; files: { pattern: string }[]; summary: { absent: number }; created?: unknown } } | undefined; report(): { rows: { key: string; missing: string[] }[]; absent: { key: string }[] } | undefined; receive(m: unknown): Promise<void> };
+  translations: { setup(): { state: { busy: boolean; draft: { files: string[]; functions: string[]; texts: { file: string; fields: string[] }[] }; files: { pattern: string }[]; summary: { absent: number }; created?: unknown } } | undefined; report(): { rows: { key: string; missing: string[] }[]; absent: { key: string }[]; guiFonts: { path: string }[] } | undefined; receive(m: unknown): Promise<void> };
   references(): { path: string; places: { label: string; range: vscode.Range }[] }[];
 }
 
@@ -98,6 +98,22 @@ async function translations(api: Api, project: string) {
   assert.equal(Buffer.from(await vscode.workspace.fs.readFile(at('translations.config.json'))).toString(), '<<<<<<< HEAD');
   await write('translations.config.json', '{ "functions": ["loc"] }');
   await until('the file is read again', () => !api.translations.report()?.absent.some(a => a.key === 'x'));
+  // A GUI in a collection without the font of a language, until the font is added.
+  const fonts = (...names: string[]) => names.map(n => `fonts {\n  name: "${n}"\n  font: "/lang/${n}.font"\n}\n`).join('');
+  await write('lang/window.gui', `script: ""\n${fonts('main')}`);
+  await write('lang/window.collection', 'name: "window"\nembedded_instances {\n  id: "gui"\n  data: "components {\\n"\n  "  id: \\"window\\"\\n"\n  "  component: \\"/lang/window.gui\\"\\n"\n  "}\\n"\n  ""\n}\n');
+  await write('translations.config.json', '{ "functions": ["loc"], "fonts": { "*": ["/lang/main.font"], "ru": ["/lang/russian.font"] } }');
+  await until('the GUI without a font is listed', () => api.translations.report()?.guiFonts.map(g => g.path).join() === '/lang/window.gui');
+  if (process.env.SHOTS) {
+    for (const [selector, text] of [['.top button', 'GUI without font'], ['.body .row', '']]) {
+      console.log(`TEST press page ${selector} | ${text}`);
+      await pause(1500);
+    }
+    console.log('TEST shot translations-gui');
+    await pause(4000);
+  }
+  await write('lang/window.gui', `script: ""\n${fonts('main', 'russian')}`);
+  await until('the added font is seen', () => api.translations.report()?.guiFonts.length === 0);
   await write('lang/ru.json', '{ "play": "Играть", "ok": "OK", "day": "День %d", "stop": "Стоп" }');
   await write('lang/en.json', '{ "play": "Play", "ok": "OK", "day": "Day %d", "stop": "Stop" }');
   await until('changed files are read again', () => !missing().length && !errors().length);

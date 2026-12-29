@@ -2,10 +2,11 @@ import type { Issue, Row } from '../core/translations';
 import { CONFIG, markId } from '../core/translationConfig';
 import type { FromTranslations, ToTranslations } from '../core/protocol';
 import type { Place, Report } from '../host/translations';
+import type { GuiFonts } from '../host/guiFonts';
 import { h } from './dom';
 import { drawSetup } from './translationSetup';
 
-type Filter = 'all' | Issue | 'unknown';
+type Filter = 'all' | Issue | 'unknown' | 'guiFonts';
 interface State {
   filter: Filter;
   language: string;
@@ -21,6 +22,7 @@ const NAMES: Record<Filter, [string, string]> = {
   missing: ['Missing', 'Languages without this text'],
   code: ['Used in code, not translated', 'The code asks for a text that no translation file has'],
   letters: ['Not in font', 'Letters that the font of the language does not have'],
+  guiFonts: ['GUI without font', 'GUIs that list the font of one language, but not those of all. gui.set_font fails there'],
   otherFont: ['Other font', 'Letters that only a font behind the wanted one has, so they look different'],
   placeholders: ['Placeholders', 'Marks such as %d, {name} or <color> differ from the source'],
   extra: ['Not in source', 'Only translations still have this text'],
@@ -30,7 +32,7 @@ const NAMES: Record<Filter, [string, string]> = {
   unused: ['Maybe unused', 'No use was found in the code. Texts can also come from variables, data files or a server'],
   unknown: ["Can't check", 'Places where the text comes from a variable'],
 };
-const ORDER: (Filter | '')[] = ['all', 'missing', 'code', 'letters', 'placeholders', 'extra', 'fuzzy', '', 'otherFont', 'same', 'long', 'unused', 'unknown'];
+const ORDER: (Filter | '')[] = ['all', 'missing', 'code', 'letters', 'guiFonts', 'placeholders', 'extra', 'fuzzy', '', 'otherFont', 'same', 'long', 'unused', 'unknown'];
 /** Guesses that can be right as they are. */
 const GUESS = new Set<Issue>(['letters', 'otherFont', 'placeholders', 'same', 'long', 'unused']);
 const HEIGHT = 26;
@@ -41,7 +43,7 @@ let fine = new Set<string>();
 let shared = false;
 let busy = true;
 /** What the table lists: texts, uses without a text, or places in the code. */
-type Item = { row: Row; index: number } | { absent: Report['absent'][number] } | { place: Place };
+type Item = { row: Row; index: number } | { absent: Report['absent'][number] } | { place: Place } | { gui: GuiFonts };
 let items: Item[] = [];
 let selected = -1;
 
@@ -52,6 +54,12 @@ const has = (r: Row, issue: Issue, lang: string): boolean => {
   const one = (l: string) => !!r.cells[l]?.issues.includes(issue) && !fine.has(markOf(r, l, issue));
   return lang ? one(lang) : Object.keys(r.cells).some(one);
 };
+/** Whether a GUI is still to be looked at. When it lacks another font, it is listed again. */
+const guiMark = (g: GuiFonts) => markId({ file: g.path, key: g.path, issue: 'guiFonts', text: g.missing.map(f => f.font).sort().join(' ') });
+const guis = () => report!.guiFonts.filter(g => (!state.language || g.missing.some(f => f.languages.includes(state.language))));
+const name = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+/** Two columns that have nothing to do with languages. */
+const plain = () => state.filter === 'unknown' || state.filter === 'guiFonts';
 const say = (n: number, what: string) => `${n.toLocaleString('en')} ${what}${n === 1 ? '' : 's'}`;
 
 const top = h('div', { class: 'top' });
@@ -76,6 +84,11 @@ function collect() {
   const q = state.search.trim().toLowerCase();
   const found = (...texts: (string | undefined)[]) => !q || texts.some(t => t?.toLowerCase().includes(q));
   if (state.filter === 'unknown') items = report.unknown.filter(p => found(p.path, p.code)).map(place => ({ place }));
+  else if (state.filter === 'guiFonts') {
+    // What is fine stays at the end, so that it can be undone.
+    const list = guis().filter(g => found(g.path, ...g.missing.map(f => f.font), ...g.users));
+    items = [...list.filter(g => !fine.has(guiMark(g))), ...list.filter(g => fine.has(guiMark(g)))].map(gui => ({ gui }));
+  }
   else {
     if (state.filter === 'all' || state.filter === 'code') items = report.absent.filter(a => found(a.key, a.context)).map(absent => ({ absent }));
     if (state.filter !== 'code')
@@ -91,7 +104,7 @@ function drawTop() {
   const r = report;
   if (!r) return top.replaceChildren(h('span', { class: 'hint' }, 'Reading translations…'));
   const rows = state.group ? r.rows.filter(x => x.group === state.group) : r.rows;
-  const count = (f: Filter) => (f === 'all' ? rows.length + r.absent.length : f === 'code' ? r.absent.length : f === 'unknown' ? r.unknown.length : rows.filter(x => has(x, f, state.language)).length);
+  const count = (f: Filter) => (f === 'all' ? rows.length + r.absent.length : f === 'code' ? r.absent.length : f === 'unknown' ? r.unknown.length : f === 'guiFonts' ? guis().filter(g => !fine.has(guiMark(g))).length : rows.filter(x => has(x, f, state.language)).length);
   const languages = r.languages.filter(l => l !== r.source).map(l => {
     const missing = rows.filter(x => x.missing.includes(l)).length;
     return h('button', { 'aria-pressed': state.language === l, title: `Show only ${l}`, onclick: () => change({ language: state.language === l ? '' : l }) }, l, h('span', { class: missing ? 'error' : 'hint' }, missing ? `${missing.toLocaleString('en')} missing` : 'complete'));
@@ -111,7 +124,7 @@ function drawTop() {
     h('div', { class: 'line' }, ...ORDER.map(f => {
       if (!f) return h('span', { class: 'split' });
       const n = count(f);
-      return (n > 0 || f === 'all' || f === 'missing' || f === 'code' || f === state.filter) && h('button', { 'aria-pressed': state.filter === f, title: NAMES[f][1], onclick: () => change({ filter: f }) }, `${NAMES[f][0]} ${n.toLocaleString('en')}`);
+      return (n > 0 || (f === 'guiFonts' && r.guiFonts.length > 0) || f === 'all' || f === 'missing' || f === 'code' || f === state.filter) && h('button', { 'aria-pressed': state.filter === f, title: NAMES[f][1], onclick: () => change({ filter: f }) }, `${NAMES[f][0]} ${n.toLocaleString('en')}`);
     })),
     ...letterList(),
     ...(r.empty.length ? [h('div', { class: 'warning' }, `No texts at: ${r.empty.join(', ')}`)] : []),
@@ -154,13 +167,14 @@ function letterList(): HTMLElement[] {
 }
 
 const shown = () => (report ? (state.language ? [state.language] : report.languages.filter(l => l !== report!.source)) : []);
-const columns = () => (state.filter === 'unknown' ? 'minmax(260px, 1fr) minmax(300px, 2fr)' : `minmax(260px, 1.5fr) repeat(${Math.max(1, shown().length)}, minmax(150px, 1fr))`);
+const columns = () => (plain() ? 'minmax(260px, 1fr) minmax(300px, 2fr)' : `minmax(260px, 1.5fr) repeat(${Math.max(1, shown().length)}, minmax(150px, 1fr))`);
 const head = h('div', { class: 'row head', role: 'row' });
 const body = h('div', { class: 'body', role: 'rowgroup' });
 
 function cells(item: Item): HTMLElement[] {
   const cell = (text: string, cls = '', title = text) => h('span', { role: 'gridcell', class: cls, title, dir: 'auto' }, text);
   if ('place' in item) return [cell(`${item.place.path.slice(1)}:${item.place.line + 1}`), cell(item.place.code)];
+  if ('gui' in item) return [cell(item.gui.path.slice(1)), cell(`lacks ${item.gui.missing.map(f => `${name(f.font)} (${f.languages.join(', ')})`).join(', ')}`, fine.has(guiMark(item.gui)) ? 'hint' : 'error')];
   if ('absent' in item) return [cell(item.absent.key + (item.absent.start ? '…' : ''), 'error'), ...shown().map(() => cell('not translated', 'error'))];
   const { row } = item;
   return [
@@ -197,11 +211,11 @@ function drawTable() {
       h('button', { class: 'primary', onclick: () => send({ type: 'setup', do: { do: 'open' } }) }, 'Set Up…')));
     return;
   }
-  const titles = state.filter === 'unknown' ? ['Place', 'Code'] : [report.source ? `Source (${report.source})` : 'Source', ...shown()];
+  const titles = state.filter === 'unknown' ? ['Place', 'Code'] : state.filter === 'guiFonts' ? ['GUI', 'Fonts'] : [report.source ? `Source (${report.source})` : 'Source', ...shown()];
   head.replaceChildren(...titles.map(t => h('span', { role: 'columnheader' }, t)));
   head.style.gridTemplateColumns = columns();
   // Wide enough for all languages, so that the columns of the head and the rows agree.
-  const width = state.filter === 'unknown' ? 560 : 260 + 150 * Math.max(1, shown().length);
+  const width = plain() ? 560 : 260 + 150 * Math.max(1, shown().length);
   head.style.minWidth = body.style.minWidth = `${width}px`;
   body.style.height = `${items.length * HEIGHT}px`;
   table.setAttribute('aria-rowcount', String(items.length + 1));
@@ -219,6 +233,19 @@ function drawDetails() {
   details.hidden = !report?.rows.length;
   if (!item) return details.replaceChildren(h('span', { class: 'hint' }, 'Select a text to see all its translations and where it is used.'));
   if ('place' in item) return details.replaceChildren(h('h2', {}, 'The text comes from a variable'), h('p', { class: 'hint' }, 'If it comes from a data file, choose that file and where its texts are with Data Files…. Then those texts are checked.'), placeList([item.place]));
+  if ('gui' in item) {
+    const { gui } = item;
+    const id = guiMark(gui);
+    const ok = fine.has(id);
+    const file = (path: string) => h('button', { class: 'link', onclick: () => send({ type: 'openFile', path }) }, path.slice(1));
+    return details.replaceChildren(
+      h('h2', {}, name(gui.path)),
+      h('div', { class: ok ? 'hint' : 'error' }, `These fonts are not in the GUI: ${gui.missing.map(f => `${f.font.slice(1)} (${f.languages.join(', ')})`).join(', ')}`),
+      h('p', { class: 'hint' }, 'It has the font of another language. When a script changes to one of these with gui.set_font, it stops with "Font is not specified in scene". Add them to the fonts of the GUI.'),
+      h('div', { class: 'marks' }, file(gui.path), h('button', { class: 'link', onclick: () => send({ type: 'open', path: gui.path, offset: gui.offset }) }, 'Open as text'), h('button', { class: 'link', onclick: () => send({ type: 'fine', id, on: !ok }) }, ok ? 'Undo' : 'Mark as fine')),
+      h('h3', {}, 'Used in'), h('div', { class: 'places' }, ...gui.users.flatMap(u => [file(u), h('span', {}, '')])),
+    );
+  }
   if ('absent' in item) {
     const { absent } = item;
     return details.replaceChildren(h('h2', { dir: 'auto' }, absent.key + (absent.start ? '…' : '')), h('div', { class: 'error' }, absent.start ? 'No text in the translation files begins like this.' : 'This text is in no translation file.'), h('h3', {}, 'Used in'), placeList(absent.places));
@@ -291,7 +318,7 @@ addEventListener('message', (e: MessageEvent<ToTranslations>) => {
   else {
     // The same text stays selected when the files are read again.
     const old = items[selected];
-    const same = (i: Item) => old && ('row' in old ? 'row' in i && i.row.key === old.row.key && i.row.context === old.row.context && i.row.group === old.row.group : 'absent' in old && 'absent' in i && i.absent.key === old.absent.key);
+    const same = (i: Item) => old && ('row' in old ? 'row' in i && i.row.key === old.row.key && i.row.context === old.row.context && i.row.group === old.row.group : 'gui' in old ? 'gui' in i && i.gui.path === old.gui.path : 'absent' in old && 'absent' in i && i.absent.key === old.absent.key);
     report = m.report;
     busy = false;
     if (state.language && !report.languages.includes(state.language)) state.language = '';

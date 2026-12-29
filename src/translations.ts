@@ -9,7 +9,7 @@ import { checkTranslations, findData, isSure, Report } from './host/translations
 
 const SECTION = 'visualEditorForDefold.translations';
 const FINE = 'translations.fine';
-const FILES = '**/*.{po,pot,json,lua,csv,tsv,script,gui_script,render_script,editor_script,font,fnt,ttf,otf}';
+const FILES = '**/*.{po,pot,json,lua,csv,tsv,script,gui_script,render_script,editor_script,font,fnt,ttf,otf,gui,go,collection}';
 
 export interface Context {
   extension: vscode.ExtensionContext;
@@ -265,6 +265,7 @@ export function registerTranslations(c: Context): vscode.Disposable & { report()
     } else {
       const file = c.source(root).toFile(m.path);
       if (!file) return;
+      if (m.type === 'openFile') return void (await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file), vscode.ViewColumn.Beside));
       try {
         const document = await vscode.workspace.openTextDocument(file);
         const at = 'offset' in m ? document.positionAt(m.offset) : new vscode.Position(m.line, m.column);

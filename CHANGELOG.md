@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Defold: Translations finds GUIs without the font of a language**: a GUI in a collection or game object that lists the font of one language has to list those of all others, or `gui.set_font` fails with "Font is not specified in scene". Needs the fonts of the languages in the settings. Fonts of templates count, too.
+
 ## 0.34.1
 
 - **The Go extension is no longer offered for game objects**: VS Code takes every `.go` file for the Go language. In a workspace with a `game.project`, its recommendation of that extension is now ignored. It can still be installed from the Extensions view.

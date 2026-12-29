@@ -249,6 +249,25 @@ test('several entries for one data file, with properties of the project itself',
   assert.deepEqual(r.absent.map(a => a.key).sort(), ['x', 'y']);
 });
 
+test('a GUI with the font of one language needs those of all', async () => {
+  const gui = (fonts: string[], ...templates: string[]) => fonts.map(f => `fonts {\n  name: "${f}"\n  font: "/f/${f}.font"\n}\n`).join('') + templates.map(t => `nodes {\n  type: TYPE_TEMPLATE\n  id: "t"\n  template: "${t}"\n}\n`).join('');
+  const inside = (path: string) => `embedded_instances {\n  id: "gui"\n  data: "components {\\n"\n  "  id: \\"w\\"\\n"\n  "  component: \\"${path}\\"\\n"\n  "}\\n"\n  ""\n}\n`;
+  const files: Record<string, string> = {
+    '/lang/en.json': '{"k":"v"}', '/lang/fa.json': '{"k":"w"}',
+    '/bad.gui': 'script: ""\n' + gui(['main', 'ja']), '/bad.collection': inside('/bad.gui'), '/bad.go': 'components {\n  id: "g"\n  component: "/bad.gui"\n}\n',
+    '/good.gui': gui(['main', 'ja', 'fa']), '/good.collection': inside('/good.gui'),
+    // Its template brings what it lacks; the template alone is in no collection.
+    '/whole.gui': gui(['main', 'ja'], '/part.gui'), '/part.gui': gui(['fa']), '/whole.collection': inside('/whole.gui'),
+    '/debug.gui': gui(['mono']), '/debug.collection': inside('/debug.gui'),
+    '/unknown.gui': gui(['main'], '/gone.gui'), '/unknown.collection': inside('/unknown.gui'),
+  };
+  const fonts = { '*': ['/f/main.font', '/f/fa.ttf'], ja: ['f/ja.font'], fa: ['/f/fa.font'], ur: ['/f/fa.font'] };
+  const r = await check(files, { fonts });
+  assert.deepEqual(r.guiFonts, [{ path: '/bad.gui', missing: [{ font: '/f/fa.font', languages: ['fa', 'ur'] }], users: ['/bad.collection', '/bad.go'], offset: 11 }]);
+  assert.ok(r.unreadable.includes('/gone.gui'));
+  assert.deepEqual((await check(files)).guiFonts, [], 'without fonts in the settings nothing is known');
+  assert.deepEqual((await check(files, { fonts: { '*': ['/f/main.font'] } })).guiFonts, []);
+});
 test('functions and tables that take texts are found by the texts', () => {
   const find = (keys: string[], ...code: string[]) => {
     const s = new FunctionSearch(new Set(keys));

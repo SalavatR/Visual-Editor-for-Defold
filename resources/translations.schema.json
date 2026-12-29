@@ -86,7 +86,8 @@
               "placeholders",
               "same",
               "long",
-              "unused"
+              "unused",
+              "guiFonts"
             ]
           },
           "text": {

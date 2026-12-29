@@ -3,6 +3,7 @@ import { lettersOfFnt, lettersOfTtf, readFontFile } from '../core/fontLetters';
 import { buildTable, Catalog, catalogsOf, checkLetters, CONTEXT, csvCatalogs, entriesOf, HINT, languageOf, matchPattern, parsePo, requires, Table } from '../core/translations';
 import { CONFIG, fieldsOf, TranslationSettings } from '../core/translationConfig';
 import { DataPath, dataPaths, dataUses, findUses, Keys, Use } from '../core/translationUses';
+import { checkGuiFonts, GuiFonts } from './guiFonts';
 import { lineIndex } from './references';
 
 export interface TextSource {
@@ -34,6 +35,8 @@ export interface Report extends Table {
   empty: string[];
   /** Whether the settings say which language has which font. Otherwise a letter counts when any font has it. */
   fontsChosen: boolean;
+  /** GUIs that lack the font of a language. */
+  guiFonts: GuiFonts[];
 }
 
 const FORMATS = /\.(po|pot|json|lua|csv|tsv)$/i;
@@ -183,9 +186,11 @@ export async function findData(source: TextSource, report: Report, cancelled: ()
 export async function checkTranslations(source: TextSource, settings: TranslationSettings): Promise<Report> {
   const { catalogs, unreadable } = await readCatalogs(source, settings);
   const table = buildTable(catalogs, settings.sourceLanguage.trim() || undefined);
-  const report: Report = { ...table, absent: [], unknown: [], uses: 0, used: {}, unreadable, empty: [], fontsChosen: Object.values(settings.fonts).some(f => f.length) };
+  const report: Report = { ...table, absent: [], unknown: [], uses: 0, used: {}, unreadable, empty: [], fontsChosen: Object.values(settings.fonts).some(f => f.length), guiFonts: [] };
   if (!table.rows.length) return report;
-  await letters(source, settings, table, unreadable);
+  const [guis] = await Promise.all([checkGuiFonts(source, settings.fonts), letters(source, settings, table, unreadable)]);
+  report.guiFonts = guis.found;
+  unreadable.push(...guis.unreadable);
 
   const idOf = (r: { key: string; context?: string }) => (r.context === undefined ? r.key : r.context + CONTEXT + r.key);
   const byKey = new Map<string, number[]>();
